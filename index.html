@@ -286,6 +286,7 @@ tr:hover td{background:rgba(255,255,255,.018);}
   .att-row{flex-direction:column;}
   .att-log-col{width:100%!important;flex-shrink:1!important;}
 }
+body[data-role="admin"] #quick-backup-btn{display:flex!important;}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js" onerror="console.warn('JsBarcode SDK فشل في التحميل')"></script>
@@ -719,6 +720,7 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
     <div class="pg-title" id="pg-title">لوحة التحكم</div>
     <div style="flex:1"></div>
     <button id="view-only-btn" onclick="toggleViewOnly()" title="تفعيل وضع (جهاز عرض فقط)" style="position:relative;width:38px;height:38px;border-radius:50%;background:var(--glass);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;">👁️</button>
+    <button id="quick-backup-btn" onclick="quickBackupJSON()" title="نسخة احتياطية كاملة (JSON) حتى هذه اللحظة" style="position:relative;width:38px;height:38px;border-radius:50%;background:var(--glass);border:1px solid var(--border);display:none;align-items:center;justify-content:center;font-size:16px;cursor:pointer;">💾</button>
     <button id="manual-sync-btn" onclick="_manualSyncNow()" title="مزامنة الآن" style="position:relative;width:38px;height:38px;border-radius:50%;background:var(--glass);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;transition:opacity .15s;">
       <span id="manual-sync-ic" style="display:inline-block;">🔄</span>
     </button>
@@ -7307,15 +7309,39 @@ function giveReward(rwId){ const rw=DB.rewards.find(r=>r.id===rwId); const sid=p
 // ATTENDANCE
 // ================================================================
 let attState={}, scanIdx=0;
+// ── حفظ/استرجاع إعدادات صفحة الحضور (التاريخ/الصف/المجموعة/التسجيل اليدوي) عند التنقل بين الصفحات ──
+const _ATT_UI_IDS=['att-date','att-cls','att-grp','manual-cls','manual-grp','manual-stu'];
+function _attUiSave(){
+  try{
+    const st={day:localDate()};
+    _ATT_UI_IDS.forEach(id=>{ const el=document.getElementById(id); if(el) st[id]=el.value||''; });
+    window._attUiState=st;
+    sessionStorage.setItem('etp_att_ui',JSON.stringify(st));
+  }catch(e){}
+}
+function _attUiLoad(){
+  if(window._attUiState) return window._attUiState;
+  try{ const s=JSON.parse(sessionStorage.getItem('etp_att_ui')||'null'); if(s) window._attUiState=s; }catch(e){}
+  return window._attUiState||null;
+}
+document.addEventListener('change',e=>{ if(e.target && _ATT_UI_IDS.includes(e.target.id)) _attUiSave(); });
 function renderAttPage(){
-  document.getElementById('att-date').value=localDate();
+  const _ui=_attUiLoad();
+  // التاريخ يُسترجع فقط لو نفس اليوم (عشان ما يفضلش على تاريخ قديم في يوم جديد)
+  document.getElementById('att-date').value=(_ui&&_ui.day===localDate()&&_ui['att-date'])||localDate();
   const clsSel=document.getElementById('att-cls');
-  if(clsSel) clsSel.innerHTML='<option value="">كل الصفوف</option>'+DB.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+  if(clsSel){ clsSel.innerHTML='<option value="">كل الصفوف</option>'+DB.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); if(_ui&&_ui['att-cls']) clsSel.value=_ui['att-cls']; }
+  const _grpEl=document.getElementById('att-grp'); if(_grpEl&&_ui) _grpEl.value=_ui['att-grp']||'';
   attFilterGroup();
   const mCls=document.getElementById('manual-cls');
-  if(mCls) mCls.innerHTML='<option value="">اختر الصف</option>'+DB.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+  if(mCls){ mCls.innerHTML='<option value="">اختر الصف</option>'+DB.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); if(_ui&&_ui['manual-cls']) mCls.value=_ui['manual-cls']; }
   filterManualGroup();
+  if(_ui){
+    const mg=document.getElementById('manual-grp'); if(mg&&_ui['manual-grp']){ mg.value=_ui['manual-grp']; filterManualStudents(); }
+    const ms=document.getElementById('manual-stu'); if(ms&&_ui['manual-stu']) ms.value=_ui['manual-stu'];
+  }
   document.getElementById('att-grid').innerHTML=`<div style="grid-column:1/-1;text-align:center;padding:2.5rem;color:var(--text3);"><div style="font-size:40px;margin-bottom:.75rem;">📷</div><div style="font-size:13px;">امسح باركود الطالب أو اختر مجموعة لعرض الطلاب</div></div>`;
+  if(document.getElementById('att-cls')?.value||document.getElementById('att-grp')?.value){ renderAttGrid(); _updateCountdownBar&&_updateCountdownBar(); }
   renderTodayLog();
   focusBarcodeInput();
 }
@@ -10391,10 +10417,10 @@ function renderPayments(){
   const _monthDI=(sid,m)=>{ if(isStuFinExcluded(sid)){ const e=excludedMonthDebtInfo(sid,m); return {remaining:e.remaining,partial:e.partial,paid:e.paid,fee:e.due,attended:e.attended}; } return monthDebtInfo(sid,m); };
   const _exclNoAtt=(sid,m)=>isStuFinExcluded(sid)&&excludedMonthDebtInfo(sid,m).attended===0;
   // مبلغ الطالب غير المدرج بسجل في شهر العرض: لو دفع جزء فالمتبقي فقط، وإلا الرسوم كاملة
-  const _unlAmt=(st)=>{ const di=_monthDI(st.id,_chkMonth); return di.partial?di.remaining:stuEffectiveFee(st); };
+  const _unlAmt=(st)=>{ const di=_monthDI(st.id,_chkMonth); if(_exclNoAtt(st.id,_chkMonth)) return 0; return di.partial?di.remaining:stuEffectiveFee(st); };
   // ── الطلاب المستبعدين (غياب 3 أيام متتالية) بيتخفوا من القوائم افتراضيًا، لكن لو البحث (qf) بيطابق اسمهم/كودهم بالظبط بيظهروا عشان تقدر تراجع سجلهم — مع بقائهم مستبعدين تمامًا من أي إجمالي/حساب مالي ──
   const _matchesSearch=(s)=>{ if(!qf) return false; const fullName=(s.fname+' '+s.lname).toLowerCase(); const barcode=(s.barcode||s.id||'').toLowerCase(); return fullName.includes(qf)||barcode.includes(qf); };
-  let rawList=DB.payments.filter(p=>{ const s=stu(p.studentId); if(!s)return false;  if(isStuExempt(s.id))return false; if(p.status==='unpaid'&&_exclNoAtt(s.id,p.month))return false; const fullName=(s.fname+' '+s.lname).toLowerCase(); const barcode=(s.barcode||s.id||'').toLowerCase(); return (!cf||s?.classId===cf)&&(!gf||s?.groupId===gf)&&(!sf||p.status===sf)&&(!mf||p.month===mf)&&(!qf||fullName.includes(qf)||barcode.includes(qf)); });
+  let rawList=DB.payments.filter(p=>{ const s=stu(p.studentId); if(!s)return false;  if(isStuExempt(s.id))return false; const _exSearch=_matchesSearch(s)&&isStuFinExcluded(s.id); /* مستبعد مطابق للبحث: يظهر عادي بكل مدفوعاته وبدون تقييد بالشهر */ if(!_exSearch&&p.status==='unpaid'&&_exclNoAtt(s.id,p.month))return false; const fullName=(s.fname+' '+s.lname).toLowerCase(); const barcode=(s.barcode||s.id||'').toLowerCase(); return (!cf||s?.classId===cf)&&(!gf||s?.groupId===gf)&&(!sf||p.status===sf)&&(!mf||p.month===mf||_exSearch)&&(!qf||fullName.includes(qf)||barcode.includes(qf)); });
   // ── سجل واحد فقط لكل طالب (آخر دفعة بحسب تاريخ الإنشاء) ──
   const seenStu=new Map();
   rawList.forEach(p=>{ const ex=seenStu.get(p.studentId); if(!ex||(p.createdAt||'')>(ex.createdAt||''))seenStu.set(p.studentId,p); });
@@ -10403,7 +10429,7 @@ function renderPayments(){
   const unlistedUnpaid=DB.students.filter(s=>{
     
     if(isStuExempt(s.id))return false;
-    if(_exclNoAtt(s.id,_chkMonth))return false;
+    if(_exclNoAtt(s.id,_chkMonth)&&!_matchesSearch(s))return false;
     // ── تجاهل الطالب لو الشهر المطلوب فحصه قبل تاريخ التحاقه فعلاً (مايستحقش عليه اشتراك أصلاً) ──
     if(s.date){
       const _jd=new Date(s.date);
@@ -10448,10 +10474,46 @@ function renderPayments(){
     const extraRows=unlistedUnpaid.map(s=>`<tr onclick="_payToggleBtns(this)" style="cursor:pointer;opacity:.85">
       <td><div style="display:flex;align-items:center;gap:7px;"><div class="av av28" style="background:${s.color}20;color:${s.color}">${s.fname[0]}</div><div><div style="font-weight:600;">${s.fname} ${s.lname}${_joinTag(s)}${isStuFinExcluded(s.id)?' <span class="pay-excl-b" title="مستبعد بسبب الغياب المتكرر — غير محتسب في أي إحصائية" style="font-size:9px;font-weight:800;color:var(--red);background:rgba(255,77,109,.12);border:1px solid rgba(255,77,109,.3);border-radius:8px;padding:1px 6px;margin-right:4px;">⛔ مستبعد</span>':''}</div>${_btns('',s.id)}</div></div></td>
       <td style="font-size:11px;color:var(--text2);">${clsN(s.classId)}</td><td style="font-size:11px;color:var(--text2);">${grpN(s.groupId)}</td>
-      <td>${(()=>{ const di=_monthDI(s.id,_chkMonth); return di.partial?`<div style="font-weight:700;color:var(--amber);">${fmtM(di.remaining)}</div><div style="font-size:10px;color:var(--text2);">دفع ${fmtM(di.paid)} من ${fmtM(di.fee)}</div>`:`<div style="font-weight:700;color:var(--red);">${fmtM(stuEffectiveFee(s))}</div>`; })()}${_prevDebtLines(s.id,_chkMonth)}</td>
+      <td>${(()=>{ const di=_monthDI(s.id,_chkMonth); return di.partial?`<div style="font-weight:700;color:var(--amber);">${fmtM(di.remaining)}</div><div style="font-size:10px;color:var(--text2);">دفع ${fmtM(di.paid)} من ${fmtM(di.fee)}</div>`:(_exclNoAtt(s.id,_chkMonth)?`<div style="font-size:10.5px;color:var(--text2);">لا مستحقات هذا الشهر (لم يحضر)</div>`:`<div style="font-weight:700;color:var(--red);">${fmtM(stuEffectiveFee(s))}</div>`); })()}${_prevDebtLines(s.id,_chkMonth)}</td>
       <td>${_monthDI(s.id,_chkMonth).partial?'<span class="badge bg-a">🔶 جزئي — متبقي</span>':'<span class="badge bg-r">⏳ لم يسدد</span>'}</td><td></td>
     </tr>`).join('');
     document.getElementById('pay-tbody').innerHTML+=extraRows;
+  }
+
+  // ── بحث باسم/كود طالب مستبعد: اعرض مديونياته الفعلية (كل الشهور) حتى لو مالوش سجل دفعة في شهر العرض ──
+  if(qf && (!sf||sf==='unpaid'||sf==='partial')){
+    const _tb2=document.getElementById('pay-tbody');
+    const _shown=new Set(); (_tb2.innerHTML||'').replace(/openEditPaysForStudent\('([^']+)'\)/g,(m,id)=>{ _shown.add(id); return m; });
+    const _exCand=DB.students.filter(s=>isStuFinExcluded(s.id)&&_matchesSearch(s)&&(!cf||s.classId===cf)&&(!gf||s.groupId===gf)&&!isStuExempt(s.id));
+    let _exHtml='';
+    _exCand.forEach(s=>{
+      const ums=excludedUnpaidMonths(s.id);
+      if(_shown.has(s.id)&&!ums.length) return;
+      if(!ums.length){ _exHtml+=`<tr><td colspan="6"><div style="padding:8px 12px;border:1px dashed var(--border2);border-radius:var(--rs);font-size:11.5px;color:var(--text2);line-height:1.8;">ℹ️ <b style="color:var(--text);">${s.fname} ${s.lname}</b> مستبعد لكن لا مديونية عليه: ${_exclNoDebtWhy(s)}</div></td></tr>`; return; }
+      if(_shown.has(s.id)){
+        // الطالب ظاهر بالفعل بسجل دفعة: نضيف له فقط تفاصيل مديونياته تحت اسمه
+        const rows=[..._tb2.querySelectorAll('tr')].filter(r=>r.innerHTML.includes("openEditPaysForStudent('"+s.id+"')"));
+        if(rows[0] && !rows[0].querySelector('.pay-excl-debt')){
+          const box=document.createElement('div'); box.className='pay-excl-debt';
+          box.style.cssText='margin-top:5px;padding:5px 9px;background:rgba(255,77,109,.1);border:1px solid rgba(255,77,109,.3);border-radius:var(--rs);font-size:10px;display:flex;flex-wrap:wrap;gap:5px;';
+          box.innerHTML=ums.map(m=>{ const ex=excludedMonthDebtInfo(s.id,m); return `<span style="background:rgba(255,77,109,.15);padding:2px 7px;border-radius:6px;color:var(--red);font-weight:700;">${monthLabelAr(m)} — حضر ${ex.attended}/${EXCL_SESSIONS_PER_MONTH} حصص — ${ex.partial?'متبقي '+fmtM(ex.remaining)+' (من '+fmtM(ex.due)+')':fmtM(ex.remaining)}</span>`; }).join('');
+          const cell=rows[0].querySelector('td div div'); if(cell) cell.appendChild(box);
+        }
+        return;
+      }
+      const tot=ums.reduce((a,m)=>a+excludedMonthDebtInfo(s.id,m).remaining,0);
+      _exHtml+=`<tr onclick="_payToggleBtns(this)" style="cursor:pointer;">
+        <td><div style="display:flex;align-items:center;gap:7px;"><div class="av av28" style="background:${s.color||'#4f7cff'}20;color:${s.color||'#4f7cff'}">${s.fname[0]}</div><div><div style="font-weight:600;">${s.fname} ${s.lname}${_joinTag(s)} <span class="pay-excl-b" title="مستبعد بسبب الغياب المتكرر — غير محتسب في أي إحصائية" style="font-size:9px;font-weight:800;color:var(--red);background:rgba(255,77,109,.12);border:1px solid rgba(255,77,109,.3);border-radius:8px;padding:1px 6px;margin-right:4px;">⛔ مستبعد</span></div>${_btns('',s.id)}
+          <div class="pay-excl-debt" style="margin-top:5px;padding:5px 9px;background:rgba(255,77,109,.1);border:1px solid rgba(255,77,109,.3);border-radius:var(--rs);font-size:10px;display:flex;flex-wrap:wrap;gap:5px;">${ums.map(m=>{ const ex=excludedMonthDebtInfo(s.id,m); return `<span style="background:rgba(255,77,109,.15);padding:2px 7px;border-radius:6px;color:var(--red);font-weight:700;">${monthLabelAr(m)} — حضر ${ex.attended}/${EXCL_SESSIONS_PER_MONTH} حصص — ${ex.partial?'متبقي '+fmtM(ex.remaining)+' (من '+fmtM(ex.due)+')':fmtM(ex.remaining)}</span>`; }).join('')}</div>
+        </div></div></td>
+        <td style="font-size:11px;color:var(--text2);">${clsN(s.classId)}</td><td style="font-size:11px;color:var(--text2);">${grpN(s.groupId)}</td>
+        <td style="font-weight:800;color:var(--red);">${fmtM(tot)}</td>
+        <td><span class="badge bg-r">🚫 مستبعد — مديونية</span></td><td></td></tr>`;
+    });
+    if(_exHtml){
+      if(!list.length && !showUnlisted) _tb2.innerHTML='';
+      _tb2.insertAdjacentHTML('beforeend',_exHtml);
+    }
   }
 
   // ── المستبعدون (غياب 3 أيام متتالية): علامة مميزة على الصف + نقلهم لآخر القائمة (الأحدث استبعاداً أولاً) ──
@@ -16519,6 +16581,18 @@ function exportExcel(){
 
   XLSX.writeFile(wb, `edutrack-students-${new Date().toISOString().slice(0,10)}.xlsx`);
   toast('📊 تم تصدير ' + DB.students.length + ' طالب بنجاح');
+}
+function quickBackupJSON(){
+  if(document.body.dataset.role!=='admin'){ toast('❌ النسخة الاحتياطية للمدير فقط','e'); return; }
+  try{
+    const d=new Date(), p2=n=>String(n).padStart(2,'0');
+    const stamp=localDate()+'_'+p2(d.getHours())+'-'+p2(d.getMinutes())+'-'+p2(d.getSeconds());
+    const blob=new Blob([JSON.stringify(DB)],{type:'application/json'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='edutrack-backup-'+stamp+'.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    toast('💾 تم حفظ نسخة احتياطية كاملة ('+(blob.size/1048576).toFixed(1)+' MB)','s');
+  }catch(e){ toast('⚠️ تعذّر إنشاء النسخة الاحتياطية','e'); }
 }
 function exportJSON(){ const blob=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='edutrack-backup-'+localDate()+'.json'; a.click(); toast('💾 تم تصدير النسخة الاحتياطية'); }
 
