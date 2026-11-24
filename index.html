@@ -287,6 +287,8 @@ tr:hover td{background:rgba(255,255,255,.018);}
   .att-log-col{width:100%!important;flex-shrink:1!important;}
 }
 body[data-role="admin"] #quick-backup-btn{display:flex!important;}
+#page-grades .gr-tbl-wrap{scrollbar-width:thin;}
+#page-grades table{min-width:0;}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js" onerror="console.warn('JsBarcode SDK فشل في التحميل')"></script>
@@ -1033,7 +1035,7 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
       </div>
     </div>
     <div id="gr-stats-bar" style="display:none;"></div>
-    <table><thead><tr><th>#</th><th>الطالب</th><th>الصف</th><th>المجموعة</th><th>الامتحان</th><th>الدرجة</th><th>التقدير</th><th>التاريخ</th><th>ملاحظة</th><th>إجراءات</th></tr></thead><tbody id="gr-tbody"></tbody></table>
+    <div class="gr-tbl-wrap" style="overflow-x:auto;max-width:100%;"><table><thead><tr><th>#</th><th>الطالب</th><th>الصف</th><th>المجموعة</th><th>الامتحان</th><th>الدرجة</th><th>التقدير</th><th>التاريخ</th><th>ملاحظة</th><th>إجراءات</th></tr></thead><tbody id="gr-tbody"></tbody></table></div>
   </div>
 </div>
 
