@@ -11323,9 +11323,18 @@ function _paySpecificMonth(sid,month){ if(_supBlockPay('بإضافة دفعات'
   },30);
 }
 
+// ── الشهر المقترح لدفعة جديدة: الشهر التالي لآخر شهر مسدد بالكامل للطالب (ولو مالوش دفعات: الشهر الحالي) ──
+function _suggestNewPayMonth(sid){
+  const paidMs=DB.payments.filter(p=>p.studentId===sid&&p.status==='paid'&&/^\d{4}-\d{2}$/.test(p.month||'')).map(p=>p.month).sort();
+  if(!paidMs.length) return localMonth();
+  const last=paidMs[paidMs.length-1];
+  let y=+last.slice(0,4), m=+last.slice(5,7)+1;
+  if(m>12){ m=1; y++; }
+  return y+'-'+String(m).padStart(2,'0');
+}
 function showInlineNewPay(sid){ if(_supBlockPay('بإضافة دفعات')) return;
   const s=stu(sid); if(!s)return;
-  const month=localMonth();
+  const month=_suggestNewPayMonth(sid);
   _invoiceMode={type:'new',sid,_fromList:sid};
   const isSup=document.body.dataset.role==='supervisor';
   // ── فحص الحالة الخاصة ──
