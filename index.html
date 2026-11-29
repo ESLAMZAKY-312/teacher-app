@@ -3723,8 +3723,18 @@ function _dewireDB(wire){
   return wire;
 }
 
+// ── مزامنة أسماء الامتحانات المخزّنة داخل الدرجات مع الاسم الحالي للامتحان (بعد أي إعادة تسمية) ──
+function _syncGradeExamTitles(){
+  try{
+    const m=new Map((DB.exams||[]).map(e=>[e.id,e.title]));
+    let n=0;
+    (DB.grades||[]).forEach(g=>{ const t=m.get(g.examId); if(t && g.examTitle!==t){ g.examTitle=t; n++; } });
+    return n;
+  }catch(e){ return 0; }
+}
 async function _saveFlush(){
   if(_viewOnly) return false;                      // 👁️ جهاز عرض فقط: لا إرسال للموقع
+  _syncGradeExamTitles();                          // أسماء الامتحانات في الدرجات = الاسم الحالي (للبوابة وأولياء الأمور)
   // ══ الإرسال الفعلي لـ Firebase ══
   if(!_fbDB){ _showSyncIndicator('error'); return false; }
   try{
@@ -9694,6 +9704,7 @@ function saveExam(){
       if(qs.length) ex.questions=qs; // only replace questions if new ones were entered
       else if(examType==='paper') ex.questions=[{_placeholder:true}]; // prevent Firebase from dropping empty array
       ex.terminated=false;
+      _syncGradeExamTitles();
     }
     toast('✅ تم حفظ التحديثات بنجاح');
   } else {
