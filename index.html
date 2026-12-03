@@ -11538,41 +11538,179 @@ function _geoDebtBtnHtml(sid){
 }
 function _toggleGeoOverdue(){ const d=document.getElementById('geo-overdue-dropdown'); if(d) d.style.display=d.style.display==='block'?'none':'block'; }
 
+// ── إرسال إيصال دفعة الجيولوجيا لولي الأمر (واتساب/تيليجرام) — نفس وظيفة 📤 في الأحياء ──
+function _sendGeoReceiptToStudent(gid,sid){
+  const p=(DB.geoPayments||[]).find(x=>x.id===gid); if(!p) return;
+  const s=stu(sid); if(!s) return;
+  const gm=_geoMonthOf(p);
+  const month=gm?monthLabelAr(gm):'—';
+  const msg=
+    `مرحباً ولي أمر ${s.fname} ${s.lname}،\n`+
+    `نشكركم على سداد رسوم شهر ${month} (مادة الجيولوجيا ⛰️).\n`+
+    `💰 المبلغ المسدد: ${fmtM(p.amount)}\n`+
+    `🗓 تاريخ السداد: ${p.date||'—'}\n`+
+    `${p.invCode?'🔑 كود الفاتورة: '+p.invCode+'\n':''}`+
+    `${DB.settings.name?'📚 '+DB.settings.name:''}`;
+  if(s.tgChatId && DB.settings.tgBotToken){ _tgDeliver(s,msg); }
+  else {
+    const ph=fmtPhone(s.parentPhone||s.phone||'');
+    if(!ph){ toast('لا يوجد رقم هاتف أو Chat ID تيليجرام مسجل لهذا الطالب','e'); return; }
+    window.open(`https://wa.me/${ph}?text=${encodeURIComponent(msg)}`,'_blank');
+  }
+}
+// ── تعديل دفعة جيولوجيا — نفس شاشة تعديل دفعة الأحياء ──
+function showGeoEditPay(gid,sid){ if(_supBlockPay('بتعديل الدفعات')) return;
+  const p=(DB.geoPayments||[]).find(x=>x.id===gid); if(!p) return;
+  const s=stu(sid||p.studentId);
+  _invoiceMode={type:'existing',_geo:true,gid,sid:p.studentId,_fromList:p.studentId};
+  const mtt=document.querySelector('#edit-pays-list-modal .mtt');
+  if(mtt) mtt.innerHTML=`✏️ تعديل دفعة — جيولوجيا ⛰️ <button class="mc-btn" onclick="openEditPaysForStudent('${p.studentId}')">✕</button>`;
+  document.getElementById('edit-pays-list-body').innerHTML=`
+    <div style="background:var(--glass);border-radius:var(--rs);padding:11px 14px;margin-bottom:1rem;display:flex;align-items:center;gap:10px;">
+      <div class="av av40" style="background:${s?.color||'#4f7cff'}20;color:${s?.color||'#4f7cff'}">${s?s.fname[0]:'?'}</div>
+      <div>
+        <div style="font-weight:800;font-size:14px;">${s?s.fname+' '+s.lname:'—'}</div>
+        <div style="font-size:11px;color:var(--text2)">${clsN(s?.classId)} · ${grpN(s?.groupId)}</div>
+        <div style="font-size:10.5px;color:#00c9b1;margin-top:3px;font-weight:700;">⛰️ مادة الجيولوجيا</div>
+      </div>
+    </div>
+    <div style="background:rgba(245,166,35,.06);border:1px solid rgba(245,166,35,.2);border-radius:var(--rs);padding:9px 12px;margin-bottom:1rem;font-size:12px;color:#f5a623;font-weight:700;">✏️ تعديل بيانات الدفعة</div>
+    <div class="fr">
+      <div class="fg"><label class="fl">المبلغ المسدد (جنيه)</label><input type="number" class="fi" id="inv-amt" value="${p.amount||0}" min="0"></div>
+      <div class="fg"><label class="fl">شهر الاشتراك</label><input type="month" class="fi" id="inv-month" value="${_geoMonthOf(p)||''}"></div>
+    </div>
+    <div class="fr">
+      <div class="fg"><label class="fl">تاريخ التسديد</label><input type="date" class="fi" id="inv-date" value="${p.date||''}"></div>
+      <div class="fg"><label class="fl">الحالة</label><select class="fs" id="inv-status">
+        <option value="paid" ${p.status==='paid'?'selected':''}>✅ مسدد بالكامل</option>
+        <option value="partial" ${p.status==='partial'?'selected':''}>🔶 جزئي</option>
+        <option value="unpaid" ${p.status==='unpaid'?'selected':''}>⏳ غير مسدد</option>
+      </select></div>
+    </div>
+    <div class="fg"><label class="fl">ملاحظة</label><input class="fi" id="inv-note" value="${(p.note||'').replace(/"/g,'&quot;')}"></div>
+    <div class="fa" style="border-top:1px solid var(--border);padding-top:1rem;">
+      <button class="btn btn-secondary" onclick="openEditPaysForStudent('${p.studentId}')">← رجوع</button>
+      <button class="btn btn-amber" onclick="printGeoReceipt('${gid}')">🖨️ طباعة فاتورة</button>
+      <button class="btn btn-primary" onclick="saveInvoicePay()">💾 حفظ التعديلات</button>
+    </div>`;
+}
+function _saveGeoEdit(){
+  const p=(DB.geoPayments||[]).find(x=>x.id===_invoiceMode.gid); if(!p) return;
+  const amt=+document.getElementById('inv-amt').value||0;
+  const month=document.getElementById('inv-month').value;
+  if(!month){ toast('اختر شهر الاشتراك','e'); return; }
+  p.amount=amt; p.month=month; p.date=document.getElementById('inv-date').value;
+  p.status=document.getElementById('inv-status').value; p.note=(document.getElementById('inv-note').value||'').trim();
+  save();
+  try{ renderPayments(); }catch(e){}
+  try{ if(document.getElementById('pay-tab-geo')?.style.display==='block') renderGeoPays(); }catch(e){}
+  toast('✅ تم تعديل بيانات الدفعة');
+  const sid=_invoiceMode._fromList||p.studentId;
+  setTimeout(()=>openEditPaysForStudent(sid),150);
+}
+// ── تسوية الباقي لدفعة جيولوجيا جزئية — نفس شاشة ⚡ في الأحياء ──
+function _settleGeoPartial(gid,sid){ if(_supBlockPay('بتسوية الدفعات')) return;
+  const p=(DB.geoPayments||[]).find(x=>x.id===gid); const s=stu(sid); if(!p||!s) return;
+  const m=_geoMonthOf(p); const i=_geoMonthInfo(sid,m);
+  if(!(i.remaining>0)){ toast('لا يوجد متبقي على هذا الشهر','i'); return; }
+  const mtt=document.querySelector('#edit-pays-list-modal .mtt');
+  if(mtt) mtt.innerHTML=`⚡ تسوية الباقي — جيولوجيا ⛰️ ${s.fname} ${s.lname} <button class="mc-btn" onclick="openEditPaysForStudent('${sid}')">✕</button>`;
+  document.getElementById('edit-pays-list-body').innerHTML=`
+    <div style="background:rgba(245,166,35,.08);border:1px solid rgba(245,166,35,.3);border-radius:var(--rs);padding:11px 14px;margin-bottom:1rem;">
+      <div style="font-size:11px;color:var(--text2);margin-bottom:.5rem;font-weight:700;">📋 الدفعة الجزئية — ${monthLabelAr(m)}</div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-size:12px;color:var(--text2);">إجمالي الرسوم:</span><span style="font-weight:800;">${fmtM(i.fee)}</span></div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span style="font-size:12px;color:var(--text2);">المبلغ المسدد حتى الآن:</span><span style="font-weight:800;color:var(--green);">${fmtM(i.paid)}</span></div>
+      <div style="display:flex;justify-content:space-between;padding-top:6px;border-top:1px dashed rgba(245,166,35,.4);"><span style="font-size:12px;color:var(--text2);">المتبقي على الطالب:</span><span style="font-weight:900;color:var(--amber);font-size:15px;">${fmtM(i.remaining)}</span></div>
+    </div>
+    <div style="background:var(--glass);border:1px solid var(--border);border-radius:var(--rs);padding:12px 14px;margin-bottom:1rem;">
+      <label class="fl" style="margin-bottom:6px;">المبلغ المراد تسديده الآن (جنيه)</label>
+      <input type="number" class="fi" id="settle-amt" value="${i.remaining}" min="1" max="${i.remaining}"
+        oninput="document.getElementById('settle-rem-prev').textContent=fmtM(Math.max(0,${i.remaining}-(+this.value||0)))">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);"><span style="font-size:11.5px;color:var(--text2);">سيبقى على الطالب:</span><span id="settle-rem-prev" style="font-weight:800;color:var(--amber);">${fmtM(0)}</span></div>
+    </div>
+    <div class="fr">
+      <div class="fg"><label class="fl">تاريخ التسوية</label><input type="date" class="fi" id="settle-date" value="${localDate()}"></div>
+      <div class="fg"><label class="fl">ملاحظة</label><input class="fi" id="settle-note" placeholder="اختياري..."></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;background:rgba(79,124,255,.06);border:1px solid rgba(79,124,255,.2);border-radius:var(--rs);padding:9px 12px;margin-bottom:.75rem;">
+      <div style="flex:1;"><div style="font-size:10.5px;color:var(--text2);margin-bottom:3px;">🔑 كود الفاتورة</div>
+        <input class="fi" id="settle-inv-code" placeholder="اضغط (توليد كود) أو اكتب يدوياً..." style="background:transparent;border:none;padding:0;font-size:13px;font-weight:800;font-family:monospace;"></div>
+      <button class="btn btn-secondary btn-sm" onclick="document.getElementById('settle-inv-code').value='INV-'+Math.random().toString(36).slice(2,8).toUpperCase();toast('✅ تم توليد الكود','s')">🔑 توليد كود</button>
+    </div>
+    <div class="fa" style="border-top:1px solid var(--border);padding-top:1rem;">
+      <button class="btn btn-secondary" onclick="openEditPaysForStudent('${sid}')">← رجوع</button>
+      <button class="btn btn-success" onclick="_executeGeoSettle('${gid}','${sid}')">✅ تأكيد التسوية</button>
+    </div>`;
+}
+function _executeGeoSettle(gid,sid){ if(_supBlockPay('بتسوية الدفعات')) return;
+  const p=(DB.geoPayments||[]).find(x=>x.id===gid); if(!p) return;
+  const m=_geoMonthOf(p); const i=_geoMonthInfo(sid,m);
+  const amt=+document.getElementById('settle-amt').value||0;
+  if(amt<=0){ toast('أدخل مبلغاً صحيحاً','e'); return; }
+  if(amt>i.remaining){ toast(`المبلغ لا يتجاوز المتبقي (${fmtM(i.remaining)})`,'e'); return; }
+  const code=(document.getElementById('settle-inv-code').value||'').trim();
+  if(!code){ toast('⚠️ يجب توليد كود الفاتورة أولاً','e'); return; }
+  const dup=DB.payments.some(x=>x.invCode&&x.invCode.toUpperCase()===code.toUpperCase())||(DB.geoPayments||[]).some(x=>x.invCode&&x.invCode.toUpperCase()===code.toUpperCase());
+  if(dup){ toast('⚠️ كود الفاتورة مستخدم من قبل — ولّد كود جديد','e'); return; }
+  const left=Math.max(0,i.remaining-amt);
+  const rec={id:nid('g'),studentId:sid,subject:'geology',amount:amt,month:m,date:document.getElementById('settle-date').value||localDate(),
+    status:left===0?'paid':'partial',note:(document.getElementById('settle-note').value||'')||(left===0?'تسوية كاملة':'تسوية جزئية'),
+    invCode:code,durType:'full',createdAt:new Date().toISOString()};
+  DB.geoPayments.push(rec);
+  if(left===0) p.note=(p.note?p.note+' | ':'')+'تمت التسوية الكاملة';
+  pushNotif(sid,'payment','⛰️','تسوية جيولوجيا',`تم تسديد ${fmtM(amt)} من متبقي الجيولوجيا${left===0?' (مسدد بالكامل)':''}`);
+  save();
+  try{ renderPayments(); }catch(e){}
+  try{ if(document.getElementById('pay-tab-geo')?.style.display==='block') renderGeoPays(); }catch(e){}
+  _showPaySuccess(sid, rec.id, 'settle');
+}
+
 function _geoPaysSectionHtml(sid){
   const list=(DB.geoPayments||[]).filter(x=>x.studentId===sid).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
   if(!list.length) return '';
   const isSup=document.body.dataset.role==='supervisor';
   const stLbl={paid:'✅ مسدد',partial:'🔶 جزئي',unpaid:'⏳ غير مسدد'};
   const stCol={paid:'var(--green)',partial:'#f5a623',unpaid:'var(--red)'};
+  const stBg ={paid:'rgba(34,201,122,.1)',partial:'rgba(245,166,35,.1)',unpaid:'rgba(255,77,109,.1)'};
   const total=list.filter(x=>x.status==='paid'||x.status==='partial').reduce((a,b)=>a+(+b.amount||0),0);
-  const months=_geoMonthsRange(sid).reverse();
   const fee=_geoFeeForStudent(stu(sid));
-  const monthRows=(fee>0)?months.map(m=>{ const i=_geoMonthInfo(sid,m); const [lb,col]=_geoStateBadge(i.state);
-    return `<div style="display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid var(--border);font-size:11.5px;">
-      <span style="flex:1;font-weight:700;">📅 ${monthLabelAr(m)}</span>
-      ${i.partial&&i.remaining>0?`<span style="font-size:10px;color:var(--amber);font-weight:700;">متبقي ${fmtM(i.remaining)}</span>`:''}
-      <span style="font-size:10px;font-weight:700;padding:2px 9px;border-radius:20px;color:${col};background:rgba(255,255,255,.05);">${lb}</span>
-      ${(i.state!=='paid'&&!isSup)?`<button class="btn btn-sm" style="padding:2px 8px;font-size:10px;background:rgba(0,201,177,.12);color:#00c9b1;border:1px solid rgba(0,201,177,.35);" onclick="showGeoNewPay('${sid}','${m}')">سداد</button>`:''}
-    </div>`; }).join(''):'';
+  const btn=(bg,bd,col)=>`width:30px;height:30px;border-radius:7px;background:${bg};border:1px solid ${bd};color:${col};font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;`;
   return `
-    <div style="margin-top:1rem;border:1px solid rgba(0,201,177,.3);border-radius:var(--rs);overflow:hidden;">
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:rgba(0,201,177,.08);">
-        <div style="font-size:12.5px;font-weight:800;color:#00c9b1;">⛰️ اشتراك الجيولوجيا (${list.length} دفعة)</div>
-        <div style="font-size:11.5px;font-weight:800;color:var(--text2);">المسدد: <span style="color:#00c9b1;">${fmtM(total)}</span>${fee>0?` · الرسوم الشهرية: ${fmtM(fee)}`:''}</div>
+    <div style="margin-top:1.1rem;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem;gap:8px;flex-wrap:wrap;">
+        <div style="font-size:12.5px;font-weight:800;color:#00c9b1;">⛰️ اشتراك الجيولوجيا (${list.length})</div>
+        <div style="font-size:11px;font-weight:700;color:var(--text2);">المسدد: <span style="color:#00c9b1;">${fmtM(total)}</span>${fee>0?` · الرسوم الشهرية: ${fmtM(fee)}`:''}</div>
       </div>
-      ${monthRows?`<div style="max-height:170px;overflow-y:auto;">${monthRows}</div>`:''}
-      <div style="padding:6px 12px;border-top:1px solid var(--border);font-size:10.5px;font-weight:800;color:var(--text3);background:rgba(255,255,255,.02);">سجل الدفعات</div>
-      ${list.map(p=>`
-      <div style="display:flex;align-items:center;gap:8px;padding:7px 12px;border-top:1px solid var(--border);font-size:11px;color:var(--text2);">
-        ${p.invCode?`<span style="font-family:monospace;color:var(--accent);font-weight:700;">${p.invCode}</span>`:''}
-        ${p.date?`<span>🗓 ${p.date}</span>`:''}
-        ${_geoMonthOf(p)?`<span>📅 ${monthLabelAr(_geoMonthOf(p))}</span>`:''}
-        ${p.note?`<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text3);">📝 ${p.note}</span>`:'<span style="flex:1;"></span>'}
-        <span style="font-size:10px;font-weight:700;padding:3px 9px;border-radius:20px;color:${stCol[p.status]};background:rgba(255,255,255,.05);white-space:nowrap;">${stLbl[p.status]||p.status}</span>
-        <span style="font-size:15px;font-weight:900;color:${stCol[p.status]};white-space:nowrap;">${Number(p.amount||0).toLocaleString('ar-EG')} ج</span>
-        <button class="btn btn-sm" title="طباعة فاتورة" style="background:rgba(245,166,35,.1);color:#f5a623;border:1px solid rgba(245,166,35,.3);padding:3px 8px;" onclick="printGeoReceipt('${p.id}')">🖨️</button>
-        ${isSup?'':`<button class="btn btn-sm" title="حذف" style="background:rgba(255,77,109,.1);color:var(--red);border:1px solid rgba(255,77,109,.3);padding:3px 8px;" onclick="delGeoPay('${p.id}','${sid}')">🗑</button>`}
-      </div>`).join('')}
+      <div style="display:flex;flex-direction:column;gap:5px;max-height:420px;overflow-y:auto;padding-left:2px;">
+      ${list.map(p=>{
+        const col=stCol[p.status]||'var(--text3)', bg=stBg[p.status]||'rgba(255,255,255,.05)';
+        const gm=_geoMonthOf(p);
+        const monthStr=gm?monthLabelAr(gm):'';
+        const gRem=(p.status==='partial'&&gm)?_geoMonthInfo(sid,gm).remaining:0;
+        return `
+        <div style="height:52px;display:flex;align-items:center;background:var(--card);border:1px solid var(--border);border-right:3px solid ${col};border-radius:var(--rs);overflow:hidden;padding:0 10px 0 8px;gap:8px;flex-shrink:0;transition:box-shadow .15s;"
+            onmouseover="this.style.boxShadow='0 2px 10px rgba(0,201,177,.14)'" onmouseout="this.style.boxShadow=''">
+          <div style="display:flex;gap:4px;flex-shrink:0;align-items:center;">
+            ${isSup?'':`<button title="حذف" onclick="delGeoPay('${p.id}','${sid}')" style="${btn('rgba(255,77,109,.12)','rgba(255,77,109,.25)','var(--red)')}">🗑</button>`}
+            ${p.status==='paid'?`<button title="إرسال للطالب" onclick="_sendGeoReceiptToStudent('${p.id}','${sid}')" style="${btn('rgba(37,211,102,.12)','rgba(37,211,102,.25)','#25d366')}">📤</button>`:''}
+            <button title="طباعة فاتورة" onclick="printGeoReceipt('${p.id}')" style="${btn('rgba(245,166,35,.12)','rgba(245,166,35,.25)','#f5a623')}">🖨️</button>
+            ${isSup?'':`<button title="تعديل" onclick="showGeoEditPay('${p.id}','${sid}')" style="${btn('rgba(79,124,255,.12)','rgba(79,124,255,.25)','var(--accent)')}">✏️</button>`}
+            ${(!isSup&&p.status==='partial'&&gRem>0)?`<button title="تسوية الباقي" onclick="_settleGeoPartial('${p.id}','${sid}')" style="height:30px;padding:0 8px;border-radius:7px;background:linear-gradient(135deg,rgba(245,166,35,.22),rgba(245,166,35,.1));border:1px solid rgba(245,166,35,.55);color:#e09010;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;">⚡</button>`:''}
+          </div>
+          <div style="flex:1;min-width:0;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--text2);overflow:hidden;">
+            ${p.invCode?`<span style="font-family:monospace;color:var(--accent);font-weight:700;white-space:nowrap;flex-shrink:0;">${p.invCode}</span><span style="color:var(--border);flex-shrink:0;">🔑</span>`:''}
+            ${p.date?`<span style="white-space:nowrap;flex-shrink:0;">🗓 ${p.date}</span>`:''}
+            ${monthStr?`<span style="white-space:nowrap;flex-shrink:0;display:flex;align-items:center;gap:3px;"><span>📅</span>${monthStr}</span>`:''}
+            ${p.note?`<span style="font-size:10px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">📝 ${p.note}</span>`:''}
+          </div>
+          <div style="display:flex;align-items:center;gap:7px;flex-shrink:0;">
+            ${gRem>0?`<span style="font-size:9.5px;font-weight:700;color:var(--red);white-space:nowrap;">متبقي ${Number(gRem).toLocaleString('ar-EG')} ج</span>`:''}
+            <span style="font-size:10px;font-weight:700;padding:3px 9px;border-radius:20px;background:${bg};color:${col};white-space:nowrap;">${stLbl[p.status]||p.status}</span>
+            <div style="font-size:17px;font-weight:900;color:${col};font-family:'Tajawal',sans-serif;white-space:nowrap;min-width:50px;text-align:left;">${Number(p.amount||0).toLocaleString('ar-EG')}<span style="font-size:10px;font-weight:600;color:var(--text2);"> ج</span></div>
+          </div>
+        </div>`;
+      }).join('')}
+      </div>
     </div>`;
 }
 
@@ -12272,6 +12410,7 @@ function _paySuccessFinish(){
 
 function saveInvoicePay(){ if(_supBlockPay('بإضافة أو تعديل الدفعات')) return;
   if(_invoiceMode && _invoiceMode._geo && _invoiceMode.type==='new'){ saveGeoPay(_invoiceMode.sid); return; }
+  if(_invoiceMode && _invoiceMode._geo && _invoiceMode.type==='existing'){ _saveGeoEdit(); return; }
   const amt=+document.getElementById('inv-amt').value||0;
   const month=document.getElementById('inv-month').value;
   const date=document.getElementById('inv-date').value;
