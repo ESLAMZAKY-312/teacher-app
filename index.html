@@ -2639,6 +2639,15 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
       </div>
     </div>
 
+    <!-- الطلاب المستبعدون -->
+    <div style="background:var(--glass);border-radius:var(--rs);padding:.75rem;margin-bottom:1rem;">
+      <div style="font-size:11.5px;font-weight:800;color:var(--text2);margin-bottom:.5rem;">⛔ الطلاب المستبعدون (غياب 3 أيام متتالية)</div>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;cursor:pointer;"><input type="checkbox" id="pex-ex-active" checked style="accent-color:var(--accent);">غير مستبعدين</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;cursor:pointer;"><input type="checkbox" id="pex-ex-excluded" checked style="accent-color:var(--accent);">⛔ مستبعدون</label>
+      </div>
+    </div>
+
     <!-- المنتجات -->
     <div style="background:var(--glass);border-radius:var(--rs);padding:.75rem;margin-bottom:1rem;">
       <div style="font-size:11.5px;font-weight:800;color:var(--text2);margin-bottom:.5rem;">🛍️ المنتجات المطلوب تصديرها (اختياري)</div>
@@ -4959,6 +4968,8 @@ const PAY_EXPORT_COLS = [
   // حالة خاصة
   { id:'sptype',   label:'الحالة الخاصة',     group:'حالة خاصة', default:true  },
   { id:'spamount', label:'قيمة الحالة الخاصة',group:'حالة خاصة', default:false },
+  // استبعاد (غياب 3 أيام متتالية)
+  { id:'excluded', label:'مستبعد',           group:'الاستبعاد', default:false },
 ];
 // ملحوظة: أعمدة الشهور مش جزء من القائمة دي — بتتضاف ديناميكياً كأعمدة متجاورة
 // بترتيب اختيارها (زي علامة ✔ / ☐ لكل شهر)، مش عمود "شهر" واحد بيتكرر لكل صف.
@@ -5118,13 +5129,14 @@ function _pexProductMark(v){ return v===null ? '—' : (v ? '✔' : '☐'); }
 
 // ── تجميع صفوف التصدير: صف واحد لكل طالب (حسب فلاتر الصف/المجموعة والحالة الخاصة) ──
 // طالب بيتضاف لو عنده على الأقل شهر واحد من الشهور المختارة بحالة سداد ضمن الحالات المختارة
-function getPayExportRows(months, statusSet, spSet, clsF, grpF){
+function getPayExportRows(months, statusSet, spSet, clsF, grpF, exclSet){
   const students = DB.students.filter(s=>(!clsF||s.classId===clsF)&&(!grpF||s.groupId===grpF));
   const rows=[];
   students.forEach(s=>{
     const sp = (DB.specialPays||[]).find(x=>x.studentId===s.id);
     const spKey = sp ? sp.type : 'none';
     if(!spSet.has(spKey)) return;
+    if(exclSet && !exclSet.has(isStuFinExcluded(s.id)?'excluded':'active')) return;
     const matches = months.some(m=>{
       const p = DB.payments.find(x=>x.studentId===s.id && x.month===m);
       const status = p ? p.status : 'unpaid';
@@ -5159,6 +5171,7 @@ function getExportPaymentRow(row, selectedIds, idx, months, products){
     barcode:   s.barcode || s.id,
     sptype:    sp ? (_PEX_SP_TEXT[sp.type]||'—') : '—',
     spamount:  sp && sp.amount!=null ? sp.amount : '—',
+    excluded:  isStuFinExcluded(s.id) ? 'مستبعد' : '—',
   };
   const rowOut = {};
   selectedIds.forEach(id => {
@@ -5192,6 +5205,10 @@ function runPayExport(){
   if(document.getElementById('pex-sp-discount')?.checked) spSet.add('discount');
   if(document.getElementById('pex-sp-siblings')?.checked) spSet.add('siblings');
   if(!spSet.size){ toast('اختر حالة دفع خاصة واحدة على الأقل','e'); return; }
+  const exclSet=new Set();
+  if(document.getElementById('pex-ex-active')?.checked!==false) exclSet.add('active');
+  if(document.getElementById('pex-ex-excluded')?.checked!==false) exclSet.add('excluded');
+  if(!exclSet.size){ toast('اختر الطلاب العاديين أو المستبعدين على الأقل','e'); return; }
   const clsF=document.getElementById('pex-cls')?.value||'';
   const grpF=document.getElementById('pex-grp')?.value||'';
 
@@ -5201,7 +5218,7 @@ function runPayExport(){
   if(_payExportMode !== 'excel') closeModal('pay-export-modal');
   const months = _payExportMonths.slice(); // بترتيب اختيارها فعلياً
   const products = _payExportProducts.slice(); // بترتيب اختيارها فعلياً
-  const rows = getPayExportRows(months, statusSet, spSet, clsF, grpF);
+  const rows = getPayExportRows(months, statusSet, spSet, clsF, grpF, exclSet);
   if(!rows.length){ toast('لا توجد بيانات تطابق الفلاتر المختارة','e'); return; }
   if(_payExportMode === 'excel') doPayExcelExport(rows, selectedIds, months, products);
   else if(_payExportMode === 'view') doPayViewExport(rows, selectedIds, months, products, clsF, grpF);
