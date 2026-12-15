@@ -181,14 +181,19 @@ tbody tr:last-child td{border-bottom:none;}
 
     <!-- ── المدفوعات ── -->
     <div class="tab-content" id="tab-pays">
-      <div class="kpi-row">
+      <div class="kpi-row" style="grid-template-columns:repeat(auto-fit,minmax(105px,1fr));">
         <div class="kpi"><div class="kpi-val" id="pays-total" style="color:var(--green);">—</div><div class="kpi-lbl">إجمالي الرسوم</div></div>
+        <div class="kpi" id="pays-geo-kpi" style="display:none;"><div class="kpi-val" id="pays-geo-total" style="color:#00c9b1;">—</div><div class="kpi-lbl">إجمالي الجيولوجيا</div></div>
         <div class="kpi"><div class="kpi-val" id="pays-store-total" style="color:var(--accent);">—</div><div class="kpi-lbl">إجمالي المشتريات</div></div>
         <div class="kpi"><div class="kpi-val" id="pays-grand-total" style="color:#f5a623;">—</div><div class="kpi-lbl">الإجمالي الكلي</div></div>
       </div>
       <div id="pays-special-status"></div>
       <div style="font-size:11.5px;font-weight:800;color:var(--text2);margin-bottom:8px;display:flex;align-items:center;gap:6px;">💰 الرسوم الشهرية</div>
       <div class="tbl-wrap"><table><thead><tr><th>الشهر</th><th>المبلغ</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody id="pays-tbody"></tbody></table></div>
+      <div id="pays-geo-section" style="display:none;">
+        <div style="font-size:11.5px;font-weight:800;color:#00c9b1;margin:16px 0 8px;display:flex;align-items:center;gap:6px;">⛰️ اشتراك الجيولوجيا</div>
+        <div class="tbl-wrap"><table><thead><tr><th>الشهر</th><th>المبلغ</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody id="pays-geo-tbody"></tbody></table></div>
+      </div>
       <div style="font-size:11.5px;font-weight:800;color:var(--text2);margin:16px 0 8px;display:flex;align-items:center;gap:6px;">🛒 مشتريات المتجر</div>
       <div class="tbl-wrap"><table><thead><tr><th>الصنف</th><th>الكمية</th><th>الإجمالي</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody id="pays-store-tbody"></tbody></table></div>
     </div>
@@ -1099,6 +1104,22 @@ function renderPays(s){
       }).join('')
     : '<tr><td colspan="4"><div class="empty"><div class="empty-ic">💰</div><div>لا توجد رسوم مسجلة</div></div></td></tr>';
 
+  // ── اشتراك الجيولوجيا (لطلاب الصف الثالث الثانوي فقط) ──
+  const _isSec3 = s.classId==='c_s3' || /الثالث\s*الثانوي/.test(clsName(s.classId)||'');
+  const geoPays = _isSec3 ? (schoolData?.geoPayments||[]).filter(g=>g && g.studentId===s.id) : [];
+  const totalGeo = geoPays.filter(g=>g.status==='paid'||g.status==='partial').reduce((a,b)=>a+(+b.amount||0),0);
+  const geoSec = document.getElementById('pays-geo-section'), geoKpi = document.getElementById('pays-geo-kpi');
+  if(geoSec) geoSec.style.display = geoPays.length ? '' : 'none';
+  if(geoKpi) geoKpi.style.display = geoPays.length ? '' : 'none';
+  const gtb = document.getElementById('pays-geo-tbody');
+  if(gtb) gtb.innerHTML = [...geoPays].sort((a,b)=>String(b.month||b.date||'').localeCompare(String(a.month||a.date||''))).map(g=>`
+        <tr>
+          <td style="font-weight:700;">${g.month||String(g.date||'').slice(0,7)||'—'}</td>
+          <td style="color:#00c9b1;font-weight:800;">${(+g.amount||0).toLocaleString()} ج</td>
+          <td style="font-size:11px;color:var(--text2);">${g.date||'—'}</td>
+          <td><span class="badge ${sc[g.status]||'badge-blue'}">${sl[g.status]||g.status}</span></td>
+        </tr>`).join('');
+
   // ── مشتريات المتجر ──
   const sales = (schoolData?.sales||[]).filter(x=>x.studentId===s.id);
   const totalStore = sales.reduce((a,b)=>a+(+b.total||0),0);
@@ -1124,7 +1145,8 @@ function renderPays(s){
   // ── KPIs ──
   document.getElementById('pays-total').textContent       = totalPays.toLocaleString()+' ج';
   document.getElementById('pays-store-total').textContent = totalStore.toLocaleString()+' ج';
-  document.getElementById('pays-grand-total').textContent = (totalPays+totalStore).toLocaleString()+' ج';
+  const _geoT=document.getElementById('pays-geo-total'); if(_geoT) _geoT.textContent = totalGeo.toLocaleString()+' ج';
+  document.getElementById('pays-grand-total').textContent = (totalPays+totalGeo+totalStore).toLocaleString()+' ج';
 }
 
 // ── نفس قوائم السلوكيات الإيجابية/السلبية المستخدمة في التطبيق الرئيسي (للتصنيف بنفس المنطق تمامًا) ──
