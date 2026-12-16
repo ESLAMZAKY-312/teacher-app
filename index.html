@@ -6734,7 +6734,7 @@ const BEH_NEG=[
   '🗣 كثير الكلام','📱 استخدام الهاتف','⏰ تأخير','📘 عدم حل الواجب','📓 الواجب غير مكتمل',
   '😴 قلة التركيز','😤 مشاغب','✏️ نقص أدوات','💤 نوم في الحصة',
   '🍔 أكل في الحصة','🚪 خروج دون إذن','📋 الغش','❌ عدم دقة الواجب',
-  '🤷 مهمل','🤬 سوء الأدب','🤫 سخرية من الزملاء','😠 عدم احترام المعلم','🙅 عدم احترام الحصة'
+  '🤷 مهمل','🤬 سوء الأدب','🤫 سخرية من الزملاء','😠 عدم احترام المعلم','🙅 عدم احترام الحصة','🚫 مطرود من الحصة'
 ];
 let selBeh=[];
 
@@ -13426,8 +13426,11 @@ function productVisibleToStudent(p,s){
 function openStudentStoreModal(sid){
   const s=stu(sid); if(!s)return;
   _currentStoreStuSid=sid;
-  const availableProducts=DB.products.filter(p=>(!p.classId||p.classId===s.classId)&&productVisibleToStudent(p,s));
   const purchases=DB.sales.filter(x=>x.studentId===sid);
+  // كل صنف متاح للطالب مرة واحدة فقط: اللي اشتراه قبل كده بيختفي من القائمة (ويرجع لو اتحذفت عملية الشراء)
+  const _boughtPids=new Set(purchases.map(x=>x.productId).filter(Boolean));
+  const _classProducts=DB.products.filter(p=>(!p.classId||p.classId===s.classId)&&productVisibleToStudent(p,s));
+  const availableProducts=_classProducts.filter(p=>!_boughtPids.has(p.id));
   const totalSpent=purchases.reduce((a,b)=>a+b.total,0);
   const totalRemaining=purchases.reduce((a,b)=>a+saleRemaining(b),0);
   _newItemSelectedPid='';
@@ -13488,7 +13491,7 @@ function openStudentStoreModal(sid){
       </div>` :
       `<div class="empty" style="padding:1.5rem;">
         <div class="empty-ic">📦</div>
-        <div style="font-size:12.5px;">لا توجد أصناف متاحة لهذا الصف</div>
+        <div style="font-size:12.5px;">${_classProducts.length?'✅ اشترى الطالب كل الأصناف المتاحة له':'لا توجد أصناف متاحة لهذا الصف'}</div>
       </div>`}
     </div>
 
@@ -13570,6 +13573,7 @@ function _confirmNewItemSale(sid){
   if(_supBlockSales('بإضافة أصناف للطالب')) return;
   const p=DB.products.find(x=>x.id===_newItemSelectedPid); if(!p){toast('اختر صنفاً أولاً','e');return;}
   const s=stu(sid); if(!s)return;
+  if(DB.sales.some(x=>x.studentId===sid&&x.productId===p.id)){ toast('⚠️ الطالب اشترى هذا الصنف من قبل','e'); openStudentStoreModal(sid); return; }
   const qty=Math.max(1,+document.getElementById('snewitem-qty').value||1);
   DB.sales.push({id:nid('sl'),productId:p.id,productName:p.name,qty,total:qty*p.price,paidAmount:qty*p.price,paid:true,received:true,studentId:sid,studentName:s.fname+' '+s.lname,date:localDate()});
   save(); renderStore(); _newItemSelectedPid='';
