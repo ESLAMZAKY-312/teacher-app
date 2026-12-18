@@ -1076,9 +1076,43 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
 
 <!-- ======= ASSIGNMENTS ======= -->
 <div id="page-assignments" class="page">
+  <!-- اختيار نوع الواجب: سنتر / أونلاين -->
+  <div style="display:flex;gap:10px;margin-bottom:1rem;">
+    <button id="hw-mode-center" class="btn" onclick="hwSetMode('center')" style="flex:1;justify-content:center;font-size:14px;padding:12px;">🏫 سنتر</button>
+    <button id="hw-mode-online" class="btn" onclick="hwSetMode('online')" style="flex:1;justify-content:center;font-size:14px;padding:12px;">🌐 أونلاين</button>
+  </div>
+
+  <!-- ── واجبات السنتر ── -->
+  <div id="hw-center-wrap" style="display:none;">
+    <div class="tc" style="margin-bottom:1rem;">
+      <div class="th"><div class="tt">🏫 إضافة واجب سنتر</div></div>
+      <div style="padding:.8rem 1rem;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
+        <div class="fg" style="margin:0;flex:2 1 200px;min-width:160px;"><label class="fl">عنوان الواجب</label><input class="fi" id="chw-title" placeholder="مثال: واجب الدرس الأول..." onkeydown="if(event.key==='Enter')hwCenterAdd()"></div>
+        <div class="fg" style="margin:0;flex:1 1 130px;min-width:120px;"><label class="fl">الصف</label><select class="fs" id="chw-cls" onchange="hwFilterGroups();_chwFilterChanged()"></select></div>
+        <div class="fg" style="margin:0;flex:1 1 150px;min-width:130px;"><label class="fl">المجموعة</label><select class="fs" id="chw-grp" onchange="_chwFilterChanged()"></select></div>
+        <div class="fg" style="margin:0;flex:1 1 140px;min-width:130px;"><label class="fl">التاريخ</label><input type="date" class="fi" id="chw-date"></div>
+        <button class="btn btn-primary" onclick="hwCenterAdd()" style="flex:0 0 auto;height:40px;">➕ إضافة</button>
+      </div>
+      <div style="padding:0 1rem .9rem;"><input class="fi" id="chw-q" placeholder="🔍 بحث عن طالب (الاسم أو الباركود) لعرض كل واجباته... (Esc للمسح)" oninput="hwStudentSearch()" onkeydown="if(event.key==='Escape')hwStudentSearchClear()"></div>
+    </div>
+    <div id="chw-panel"></div>
+    <div class="tc" id="chw-history-card" style="margin-top:1rem;">
+      <div class="th" style="flex-wrap:wrap;gap:6px;"><div class="tt">🗂️ واجبات السنتر السابقة</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" onclick="hwPickLast(5)">آخر 5</button>
+          <button class="btn btn-secondary btn-sm" onclick="hwPickAll(true)">تحديد الكل</button>
+          <button class="btn btn-secondary btn-sm" onclick="hwPickAll(false)">إلغاء</button>
+          <button class="btn btn-primary btn-sm" onclick="hwMatrixOpen()">📊 عرض المحدد معاً</button>
+        </div></div>
+      <div id="chw-history" style="padding:.7rem;max-height:420px;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- ── واجبات أونلاين (رفع ملفات) ── -->
+  <div id="hw-online-wrap">
   <div class="g2">
     <div class="tc">
-      <div class="th"><div class="tt">📎 رفع واجب / ملف</div></div>
+      <div class="th"><div class="tt">📎 رفع واجب / ملف (أونلاين)</div></div>
       <div style="padding:1rem;">
         <div class="fg"><label class="fl">عنوان الواجب</label><input class="fi" id="asgn-title" placeholder="واجب الفصل الأول..."></div>
         <div class="fr">
@@ -1103,6 +1137,7 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
       </div>
     </div>
     <div class="tc"><div class="th"><div class="tt">الواجبات المرفوعة</div></div><div id="asgn-list" style="padding:.7rem;max-height:560px;overflow-y:auto;"></div></div>
+  </div>
   </div>
 </div>
 
@@ -3650,7 +3685,7 @@ function _defaultDB(){
     payments:[],expenses:[],products:[],sales:[],assignments:[],behaviors:[],
     points:[],rewards:[],rewardGiven:[],supervisors:[],trash:[],
     retakeRequests:[],retakePermissions:[],
-    specialPays:[],geoPayments:[],pinnedMessages:[],tgPinnedMessages:[],
+    specialPays:[],geoPayments:[],centerHW:[],pinnedMessages:[],tgPinnedMessages:[],
     notifications:[],questionBank:[]
   };
 }
@@ -4990,7 +5025,20 @@ document.addEventListener('click',function(e){
   if(wrap && !wrap.contains(e.target)) closePayExportDropdown();
 });
 
+// ── قائمة منتجات التصدير: لو اتحدد صف تظهر منتجات الصف ده + المنتجات العامة (اللي مش مخصصة لصف) فقط ──
+function _refreshPexProducts(){
+  const cid=document.getElementById('pex-cls')?.value||'';
+  const prodAddEl=document.getElementById('pay-export-product-add');
+  const allowed=DB.products.filter(p=>!cid||!p.classId||p.classId===cid);
+  if(prodAddEl) prodAddEl.innerHTML='<option value="">اختر منتجاً...</option>'+allowed.map(p=>`<option value="${p.id}">${p.icon||'📦'} ${p.name}</option>`).join('');
+  // المنتجات المضافة سابقاً والتي لا تخص الصف الجديد تتشال تلقائياً
+  const ok=new Set(allowed.map(p=>p.id));
+  const before=_payExportProducts.length;
+  _payExportProducts=_payExportProducts.filter(id=>ok.has(id));
+  if(_payExportProducts.length!==before){ _renderPayExportProductChips(); toast('تم استبعاد منتجات لا تخص الصف المختار','i'); }
+}
 function _filterPexGrp(){
+  _refreshPexProducts();
   const cid=document.getElementById('pex-cls')?.value||'';
   const grpSel=document.getElementById('pex-grp');
   if(!grpSel) return;
@@ -5023,6 +5071,7 @@ function openPayExportModal(mode){
   });
   document.getElementById('pay-export-cols-grid').innerHTML = html;
 
+  _payExportProducts = [];
   // تصفية الصف/المجموعة — تبدأ بنفس فلتر صفحة المدفوعات الحالي لو موجود
   const csel=document.getElementById('pex-cls');
   if(csel){ csel.innerHTML='<option value="">كل الصفوف</option>'+DB.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); csel.value=document.getElementById('pay-cls-f')?.value||''; }
@@ -5040,7 +5089,7 @@ function openPayExportModal(mode){
   // المنتجات — تبدأ فاضية (اختياري)
   _payExportProducts = [];
   const prodAddEl=document.getElementById('pay-export-product-add');
-  if(prodAddEl) prodAddEl.innerHTML='<option value="">اختر منتجاً...</option>'+DB.products.map(p=>`<option value="${p.id}">${p.icon||'📦'} ${p.name}</option>`).join('');
+  _refreshPexProducts();
   _renderPayExportProductChips();
 
   openModal('pay-export-modal');
@@ -5119,13 +5168,20 @@ function payExportRemoveProduct(pid){
   _payExportProducts=_payExportProducts.filter(x=>x!==pid);
   _renderPayExportProductChips();
 }
-// حالة طالب معيّن تجاه منتج معيّن: null = لم يشترِه إطلاقاً، وإلا true/false حسب اكتمال الاستلام/الدفع في كل عمليات الشراء المسجّلة له
+// حالة طالب معيّن تجاه منتج معيّن — نفس منطق تصدير المتجر بالظبط:
+//   الدفع: مسدد بالكامل لو المتبقي ≤ 0 (من المبلغ المدفوع الفعلي)، جزئي لو دفع جزء، وإلا غير مدفوع
+//   الاستلام: مستلم لو كل عمليات الشراء مستلمة. ولو الطالب ماشتراش المنتج → ✘ في الاتنين
 function _pexProductStatus(sid, pid){
-  const sales=(DB.sales||[]).filter(x=>x.studentId===sid && x.productId===pid);
-  if(!sales.length) return {received:null, paid:null};
-  return { received: sales.every(x=>x.received!==false), paid: sales.every(x=>x.paid!==false) };
+  const ss=(DB.sales||[]).filter(x=>x.studentId===sid && x.productId===pid);
+  if(!ss.length) return {received:false, paid:false, partial:false};
+  const rem=ss.reduce((a,x)=>a+saleRemaining(x),0), pd=ss.reduce((a,x)=>a+saleAmountPaid(x),0);
+  const paid=rem<=0;
+  return { received: ss.every(x=>x.received!==false), paid, partial:(!paid&&pd>0) };
 }
-function _pexProductMark(v){ return v===null ? '—' : (v ? '✔' : '☐'); }
+function _pexRecvMark(st){ return st.received ? '✔' : '✘'; }
+function _pexPayMark(st){ return st.paid ? '✔' : (st.partial ? 'جزئي' : '✘'); }
+function _pexPayBox(st){ return st.paid ? _pexStatusBox('✔','green') : (st.partial ? _pexStatusBox('½','amber') : _pexStatusBox('✘','red')); }
+function _pexRecvBox(st){ return st.received ? _pexStatusBox('✔','green') : _pexStatusBox('✘','red'); }
 
 // ── تجميع صفوف التصدير: صف واحد لكل طالب (حسب فلاتر الصف/المجموعة والحالة الخاصة) ──
 // طالب بيتضاف لو عنده على الأقل شهر واحد من الشهور المختارة بحالة سداد ضمن الحالات المختارة
@@ -5184,8 +5240,8 @@ function getExportPaymentRow(row, selectedIds, idx, months, products){
   (products||[]).forEach(pid => {
     const p=DB.products.find(x=>x.id===pid); if(!p) return;
     const st=_pexProductStatus(s.id, pid);
-    rowOut[`${p.icon||'📦'} ${p.name} - الاستلام`] = _pexProductMark(st.received);
-    rowOut[`${p.icon||'📦'} ${p.name} - الدفع`]    = _pexProductMark(st.paid);
+    rowOut[`${p.icon||'📦'} ${p.name} - الاستلام`] = _pexRecvMark(st);
+    rowOut[`${p.icon||'📦'} ${p.name} - الدفع`]    = _pexPayMark(st);
   });
   return rowOut;
 }
@@ -5526,8 +5582,8 @@ function doPayViewExportDirect(rows, selectedIds, months, products, clsF, grpF){
     }).join('');
     const prodCells = prodCols.map(p=>{
       const st=_pexProductStatus(r.s.id, p.id);
-      const recvBox = st.received===null ? _pexStatusBox('—','gray') : st.received ? _pexStatusBox('✔','green') : _pexStatusBox('✘','red');
-      const paidBox = st.paid===null ? _pexStatusBox('—','gray') : st.paid ? _pexStatusBox('✔','green') : _pexStatusBox('✘','red');
+      const recvBox = _pexRecvBox(st);
+      const paidBox = _pexPayBox(st);
       return `<td style="text-align:center;">${recvBox}</td><td style="text-align:center;">${paidBox}</td>`;
     }).join('');
     const nameVal = row[nameCol?nameCol.label:'اسم الطالب']??'—';
@@ -5584,8 +5640,8 @@ function doPayViewExport(rows, selectedIds, months, products, clsF, grpF){
     }).join('');
     const prodCells = prodCols.map(p=>{
       const st=_pexProductStatus(r.s.id, p.id);
-      const recvBox = st.received===null ? _pexStatusBox('—','gray') : st.received ? _pexStatusBox('✔','green') : _pexStatusBox('✘','red');
-      const paidBox = st.paid===null ? _pexStatusBox('—','gray') : st.paid ? _pexStatusBox('✔','green') : _pexStatusBox('✘','red');
+      const recvBox = _pexRecvBox(st);
+      const paidBox = _pexPayBox(st);
       return `<td style="text-align:center;">${recvBox}</td><td style="text-align:center;">${paidBox}</td>`;
     }).join('');
     return '<tr>'
@@ -9805,7 +9861,318 @@ function fileSelect(e){ pendFiles=[...e.target.files]; renderFilePreview(); }
 function fileDrop(e){ e.preventDefault(); document.getElementById('fdrop').classList.remove('drag'); pendFiles=[...e.dataTransfer.files]; renderFilePreview(); }
 function renderFilePreview(){ document.getElementById('file-list-preview').innerHTML=pendFiles.map((f,i)=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--glass2);border:1px solid var(--border);border-radius:var(--rs);margin-bottom:6px;"><span style="font-size:16px;">📄</span><div style="flex:1;"><div style="font-size:12.5px;font-weight:600;">${f.name}</div><div style="font-size:10px;color:var(--text2);">${(f.size/1024).toFixed(1)} KB</div></div><button class="btn btn-danger btn-xs" onclick="pendFiles.splice(${i},1);renderFilePreview()">✕</button></div>`).join(''); }
 function saveAssignment(){ const t=document.getElementById('asgn-title').value.trim(); if(!t){toast('أدخل عنوان الواجب','e');return;} const selectedGroups=[...document.getElementById('asgn-grp').selectedOptions].map(opt=>opt.value); DB.assignments.push({id:nid('asgn'),title:t,classId:document.getElementById('asgn-cls').value,groupIds:selectedGroups,due:document.getElementById('asgn-due').value,desc:document.getElementById('asgn-desc').value,files:pendFiles.map(f=>f.name),date:localDate()}); save(); pendFiles=[]; renderFilePreview(); document.getElementById('asgn-title').value=''; document.getElementById('asgn-desc').value=''; renderAssignments(); toast('✅ تم رفع الواجب: '+t); }
+// ================================================================
+// واجبات السنتر (سنتر / أونلاين)
+// ================================================================
+let _hwMode=(function(){ try{ return sessionStorage.getItem('etp_hw_mode')||'center'; }catch(e){ return 'center'; } })();
+let _chwOpenId=null;
+const _CHW_ST={done:{l:'✅ حلّه',c:'var(--green)',bg:'rgba(34,201,122,.15)'},partial:{l:'🔶 ناقص',c:'#f5a623',bg:'rgba(245,166,35,.15)'},none:{l:'❌ لم يحلّه',c:'var(--red)',bg:'rgba(255,77,109,.15)'},absent:{l:'🚫 غياب',c:'#8fa3c8',bg:'rgba(120,140,190,.2)'},wasabs:{l:'📅 كان غائبا',c:'#a78bfa',bg:'rgba(167,139,250,.18)'}};
+// ── الحالة الفعلية: الحالة المسجّلة، وإن لم تُسجَّل فتُستكمل تلقائياً من الحضور (غياب يوم الواجب / غياب الحصة السابقة) ──
+let _chwPSC={};
+function _chwPrevSessDate(s,date){
+  const k=(s.groupId||'')+'|'+date; if(k in _chwPSC) return _chwPSC[k];
+  const gs=new Set(DB.students.filter(x=>x.groupId===s.groupId).map(x=>x.id));
+  let res='';
+  const ds=Object.keys(DB.attendance||{}).filter(d=>d<date).sort().reverse();
+  for(const d of ds){
+    const rec=DB.attendance[d]||{};
+    if(Object.keys(rec).some(id=>gs.has(id)&&rec[id]&&rec[id]!=='holiday')){ res=d; break; }
+  }
+  return _chwPSC[k]=res;
+}
+function _chwAuto(h,sid){
+  const s=stu(sid); if(!s) return '';
+  const a=(DB.attendance||{})[h.date]?.[sid];
+  if(a==='absent') return 'absent';
+  const pd=_chwPrevSessDate(s,h.date);
+  if(pd && (DB.attendance[pd]||{})[sid]==='absent') return 'wasabs';
+  return '';
+}
+function _chwEff(h,sid){ return (h.marks&&h.marks[sid])||_chwAuto(h,sid); }
+function hwSetMode(m){
+  _hwMode=m; try{ sessionStorage.setItem('etp_hw_mode',m); }catch(e){}
+  _hwApplyMode();
+}
+function _hwApplyMode(){
+  const c=document.getElementById('hw-center-wrap'), o=document.getElementById('hw-online-wrap');
+  if(!c||!o) return;
+  c.style.display=_hwMode==='center'?'':'none';
+  o.style.display=_hwMode==='online'?'':'none';
+  const on='background:linear-gradient(135deg,var(--accent),var(--teal));color:#fff;border-color:transparent;';
+  const off='background:var(--glass);color:var(--text2);border:1px solid var(--border);';
+  const bc=document.getElementById('hw-mode-center'), bo=document.getElementById('hw-mode-online');
+  const base='flex:1;justify-content:center;font-size:14px;padding:12px;';
+  if(bc) bc.style.cssText=base+(_hwMode==='center'?on:off);
+  if(bo) bo.style.cssText=base+(_hwMode==='online'?on:off);
+  if(_hwMode==='center') _hwCenterInit();
+}
+function hwFilterGroups(){
+  const cid=document.getElementById('chw-cls')?.value||'';
+  const g=document.getElementById('chw-grp'); if(!g) return;
+  g.innerHTML='<option value="">كل المجموعات</option>'+DB.groups.filter(x=>!cid||x.classId===cid).map(x=>`<option value="${x.id}">${x.name}</option>`).join('');
+}
+function _hwCenterInit(){
+  const cs=document.getElementById('chw-cls');
+  if(cs){ const v=cs.value; cs.innerHTML='<option value="">اختر الصف</option>'+DB.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); if(v) cs.value=v; }
+  const gs=document.getElementById('chw-grp'); const gv=gs?gs.value:''; hwFilterGroups(); if(gs&&gv) gs.value=gv;
+  const d=document.getElementById('chw-date'); if(d&&!d.value) d.value=localDate();
+  _chwRenderHistory();
+  if(_chwOpenId && (DB.centerHW||[]).some(h=>h.id===_chwOpenId)) hwCenterOpen(_chwOpenId); else document.getElementById('chw-panel').innerHTML='';
+}
+function hwCenterAdd(){
+  const title=(document.getElementById('chw-title').value||'').trim();
+  const cid=document.getElementById('chw-cls').value, gid=document.getElementById('chw-grp').value;
+  const date=document.getElementById('chw-date').value||localDate();
+  if(!title){ toast('أدخل عنوان الواجب','e'); return; }
+  if(!cid){ toast('اختر الصف','e'); return; }
+  if(!DB.centerHW) DB.centerHW=[];
+  const rec={id:nid('chw'),title,classId:cid,groupId:gid||'',date,createdAt:new Date().toISOString(),marks:{}};
+  DB.centerHW.push(rec); save();
+  document.getElementById('chw-title').value='';
+  toast('✅ تم إضافة واجب السنتر');
+  hwCenterOpen(rec.id);
+  _chwRenderHistory();
+}
+// فلاتر الصف/المجموعة المختارة حالياً في النموذج تتحكم في الطلاب المعروضين
+function _chwViewFilter(){ return {cls:document.getElementById('chw-cls')?.value||'', grp:document.getElementById('chw-grp')?.value||''}; }
+function _chwStudentsView(h){
+  const f=_chwViewFilter();
+  return _chwStudents(h).filter(s=>(!f.cls||s.classId===f.cls)&&(!f.grp||s.groupId===f.grp));
+}
+function _chwStudents(h){
+  return DB.students.filter(s=>s.classId===h.classId&&(!h.groupId||s.groupId===h.groupId))
+    .sort((a,b)=>String(a.fname+a.lname).localeCompare(String(b.fname+b.lname),'ar',{numeric:true}));
+}
+// كل واجبات السنتر السابقة التي تخص الطالب قبل واجب معيّن (الأحدث أولاً)
+function _chwPrevFor(s,h){
+  return (DB.centerHW||[]).filter(x=>x.id!==h.id&&x.classId===s.classId&&(!x.groupId||x.groupId===s.groupId)
+      &&(x.date<h.date||(x.date===h.date&&String(x.createdAt)<String(h.createdAt))))
+    .sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+function hwCenterOpen(id,keepScroll){
+  const h=(DB.centerHW||[]).find(x=>x.id===id); if(!h) return;
+  _chwHistoryShow(true);
+  _chwOpenId=id;
+  const _oldSc=keepScroll?document.getElementById('chw-scroll'):null;
+  const _scTop=_oldSc?_oldSc.scrollTop:0;
+  const _fv=_chwViewFilter();
+  const studs=_chwStudentsView(h);
+  _chwPSC={};
+  const _ef=s=>_chwEff(h,s.id);
+  const done=studs.filter(s=>_ef(s)==='done').length, part=studs.filter(s=>_ef(s)==='partial').length, none=studs.filter(s=>_ef(s)==='none').length, absn=studs.filter(s=>_ef(s)==='absent').length, wasn=studs.filter(s=>_ef(s)==='wasabs').length;
+  const stBadge=k=>{ const m=_CHW_ST[k]; return m?`<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:12px;background:${m.bg};color:${m.c};white-space:nowrap;">${m.l}</span>`:'<span style="font-size:10px;color:var(--text3);">لم يُسجَّل</span>'; };
+  const rows=studs.map(s=>{
+    const prev=_chwPrevFor(s,h), last=prev[0];
+    const cur=_chwEff(h,s.id), isAuto=!h.marks[s.id]&&!!cur;
+    const btn=(k)=>{ const m=_CHW_ST[k]; const act=cur===k; return `<button onclick="hwCenterMark('${h.id}','${s.id}','${k}')" style="padding:4px 8px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;border:1px ${act&&isAuto?'dashed':'solid'} ${act?m.c:'var(--border)'};background:${act?m.bg:'var(--glass)'};color:${act?m.c:'var(--text2)'};" ${act&&isAuto?'title="تلقائي من الحضور — اضغط لتثبيته"':''}>${m.l}</button>`; };
+    return `<tr data-name="${_honorEsc((s.fname+' '+s.lname+' '+(s.barcode||s.id||'')).toLowerCase())}">
+      <td style="width:40px;padding:3px 6px;"><div style="width:28px;height:28px;border-radius:50%;background:${s.color||'#4f7cff'}22;border:2px solid ${s.color||'#4f7cff'}55;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:${s.color||'#4f7cff'};">${_honorEsc((s.fname?.[0]||'')+(s.lname?.[0]||'')||'?')}</div></td>
+      <td><div style="font-weight:700;font-size:13px;">${_honorEsc(s.fname+' '+s.lname)}</div><div style="font-size:9.5px;margin-top:0;"><span style="font-family:monospace;font-weight:700;color:var(--accent);">${_honorEsc(s.barcode||s.id||'')}</span></div></td>
+      <td style="font-size:12px;color:var(--text2);">${grpN(s.groupId)}</td>
+      <td style="font-size:11.5px;">${last?`<div style="font-weight:600;">${_honorEsc(last.title)}</div><div style="font-size:10px;color:var(--text2);margin:2px 0;">${last.date}</div>${stBadge(_chwEff(last,s.id))}${prev.length>1?`<div><a href="javascript:void(0)" onclick="hwCenterPrevAll('${h.id}','${s.id}')" style="font-size:10px;color:var(--accent);">عرض كل السابق (${prev.length})</a></div>`:''}`:'<span style="font-size:11px;color:var(--text3);">لا يوجد واجب سابق</span>'}</td>
+      <td><div style="display:flex;gap:5px;flex-wrap:wrap;">${btn('done')}${btn('partial')}${btn('none')}${btn('absent')}${btn('wasabs')}</div></td>
+    </tr>`;
+  }).join('');
+  document.getElementById('chw-panel').innerHTML=`
+    <div class="tc">
+      <div class="th" style="flex-wrap:wrap;gap:8px;">
+        <div class="tt">📋 ${_honorEsc(h.title)} <span style="font-size:11px;color:var(--text2);font-weight:600;">· ${h.date} · ${clsN(h.classId)} · ${h.groupId?grpN(h.groupId):'كل المجموعات'}${_fv.grp&&!h.groupId?' · المعروض: '+grpN(_fv.grp):''}</span></div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <input class="fi" id="chw-search" placeholder="🔍 اسم الطالب أو الباركود..." oninput="hwCenterSearch()" style="width:170px;">
+          <button class="btn btn-secondary btn-sm" onclick="document.getElementById('chw-panel').innerHTML='';_chwOpenId=null;">✕ إغلاق</button>
+        </div>
+      </div>
+      <div style="padding:.6rem 1rem;font-size:11.5px;color:var(--text2);display:flex;gap:14px;flex-wrap:wrap;">
+        <span>👥 ${studs.length} طالب</span><span style="color:var(--green);">✅ ${done}</span><span style="color:#f5a623;">🔶 ${part}</span><span style="color:var(--red);">❌ ${none}</span><span style="color:#8fa3c8;">🚫 ${absn}</span><span style="color:#a78bfa;">📅 ${wasn}</span>
+      </div>
+      <div id="chw-scroll" style="padding:0 .7rem .7rem;max-height:560px;overflow:auto;">
+        ${studs.length?`<style>#chw-tbody td{padding:3px 8px !important;line-height:1.25;}</style><table style="width:100%;"><thead><tr><th></th><th>الاسم</th><th>المجموعة</th><th>الواجب الماضي</th><th>هذا الواجب</th></tr></thead><tbody id="chw-tbody">${rows}</tbody></table>`:'<div class="empty"><div class="empty-ic">👥</div><div>لا يوجد طلاب في الصف/المجموعة المختارة</div></div>'}
+      </div>
+    </div>`;
+  if(keepScroll){ const sc=document.getElementById('chw-scroll'); if(sc) sc.scrollTop=_scTop; }
+  else document.getElementById('chw-panel').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function hwCenterSearch(){
+  const q=(document.getElementById('chw-search')?.value||'').trim().toLowerCase();
+  document.querySelectorAll('#chw-tbody tr').forEach(r=>{ r.style.display=(!q||r.dataset.name.includes(q))?'':'none'; });
+}
+function hwCenterMark(id,sid,k){
+  const h=(DB.centerHW||[]).find(x=>x.id===id); if(!h) return;
+  if(!h.marks) h.marks={};
+  if(h.marks[sid]===k) delete h.marks[sid]; else h.marks[sid]=k;
+  save();
+  const q=document.getElementById('chw-search')?.value||'';
+  hwCenterOpen(id,true);
+  const si=document.getElementById('chw-search'); if(si&&q){ si.value=q; hwCenterSearch(); }
+  _chwRenderHistory();
+}
+function hwCenterPrevAll(id,sid){
+  const h=(DB.centerHW||[]).find(x=>x.id===id), s=stu(sid); if(!h||!s) return;
+  const prev=_chwPrevFor(s,h);
+  const body=prev.map(x=>{ const m=_CHW_ST[_chwEff(x,sid)]; return `<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 4px;border-bottom:1px solid var(--border);font-size:12px;"><div><b>${_honorEsc(x.title)}</b><div style="font-size:10px;color:var(--text2);">${x.date}</div></div><div style="color:${m?m.c:'var(--text3)'};font-weight:700;white-space:nowrap;">${m?m.l:'لم يُسجَّل'}</div></div>`; }).join('');
+  const ov=document.createElement('div');
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+  ov.innerHTML=`<div style="background:var(--card);border:1px solid var(--border);border-radius:14px;max-width:460px;width:100%;max-height:80vh;overflow:auto;padding:1rem;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.6rem;"><b>الواجبات السابقة — ${_honorEsc(s.fname+' '+s.lname)}</b><button class="btn btn-secondary btn-sm" onclick="this.closest('div[style*=fixed]').remove()">✕</button></div>${body}</div>`;
+  document.body.appendChild(ov);
+}
+function _chwRenderHistory(){
+  const box=document.getElementById('chw-history'); if(!box) return;
+  const cid=document.getElementById('chw-cls')?.value||'', gid=document.getElementById('chw-grp')?.value||'';
+  const list=(DB.centerHW||[]).filter(h=>(!cid||h.classId===cid)&&(!gid||!h.groupId||h.groupId===gid))
+    .slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt).localeCompare(String(a.createdAt)));
+  box.innerHTML=list.map(h=>{
+    const n=_chwStudents(h).length, d=Object.values(h.marks||{}).filter(v=>v==='done').length;
+    return `<div style="display:flex;align-items:center;gap:8px;background:var(--glass2);border:1px solid var(--border);border-radius:var(--rs);padding:.7rem .85rem;margin-bottom:7px;">
+      <input type="checkbox" class="chw-sel" data-id="${h.id}" ${_chwSel.has(h.id)?'checked':''} onchange="hwPickToggle('${h.id}',this.checked)" style="width:17px;height:17px;accent-color:var(--accent);cursor:pointer;flex-shrink:0;">
+      <div style="flex:1;cursor:pointer;" onclick="hwCenterOpen('${h.id}')"><div style="font-weight:700;font-size:13px;">${_honorEsc(h.title)}</div>
+        <div style="font-size:10.5px;color:var(--text2);margin-top:2px;">${h.date} · ${clsN(h.classId)} · ${h.groupId?grpN(h.groupId):'كل المجموعات'} · حلّه ${d}/${n}</div></div>
+      <button class="btn btn-primary btn-sm" onclick="hwCenterOpen('${h.id}')">فتح</button>
+      <button class="btn btn-danger btn-sm" onclick="hwCenterDelete('${h.id}')">🗑</button></div>`;
+  }).join('')||'<div class="empty"><div class="empty-ic">🏫</div><div>لا توجد واجبات سنتر</div></div>';
+}
+// ── اختيار أكثر من واجب وعرضهم معاً (مصفوفة: طالب × واجب) ──
+const _chwSel=new Set();
+function hwPickToggle(id,on){ if(on) _chwSel.add(id); else _chwSel.delete(id); }
+function hwPickAll(on){ _chwSel.clear(); if(on) document.querySelectorAll('#chw-history .chw-sel').forEach(c=>_chwSel.add(c.dataset.id)); _chwRenderHistory(); }
+function hwPickLast(n){
+  const cid=document.getElementById('chw-cls')?.value||'', gid=document.getElementById('chw-grp')?.value||'';
+  const list=(DB.centerHW||[]).filter(h=>(!cid||h.classId===cid)&&(!gid||!h.groupId||h.groupId===gid))
+    .sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,n);
+  _chwSel.clear(); list.forEach(h=>_chwSel.add(h.id)); _chwRenderHistory();
+  if(!list.length){ toast('لا توجد واجبات','e'); return; }
+  hwMatrixOpen();
+}
+let _chwMatrixIds=[];
+function hwMatrixOpen(){
+  const ids=[..._chwSel].filter(id=>(DB.centerHW||[]).some(h=>h.id===id));
+  if(!ids.length){ toast('حدّد واجبين أو أكثر من القائمة بالأسفل (☑)','e'); return; }
+  _chwMatrixIds=ids; _chwOpenId=null; _chwHistoryShow(true);
+  _hwMatrixRender();
+  document.getElementById('chw-panel').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function _hwMatrixRender(keepQ){
+  _chwPSC={};
+  const q0=keepQ!==undefined?keepQ:'';
+  const hws=_chwMatrixIds.map(id=>(DB.centerHW||[]).find(h=>h.id===id)).filter(Boolean)
+    .sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.createdAt).localeCompare(String(b.createdAt)));
+  if(!hws.length){ document.getElementById('chw-panel').innerHTML=''; return; }
+  const _oldM=document.getElementById('chw-mscroll'); const _mTop=_oldM?_oldM.scrollTop:0, _mLeft=_oldM?_oldM.scrollLeft:0;
+  const sm=new Map(); hws.forEach(h=>_chwStudentsView(h).forEach(s=>sm.set(s.id,s)));
+  const studs=[...sm.values()].sort((a,b)=>String(a.fname+a.lname).localeCompare(String(b.fname+b.lname),'ar',{numeric:true}));
+  // خلايا بنفس حجم شبكة الحضور والغياب (30×30) وبنفس ألوان حالات الواجب
+  const _box=(k,sid,hid)=>{
+    const map={done:{bg:'var(--green)',fg:'#fff',l:'ح',tt:'حلّه'},partial:{bg:'#f5a623',fg:'#1a1f2e',l:'ن',tt:'ناقص'},none:{bg:'var(--red)',fg:'#fff',l:'ل',tt:'لم يحلّه'},absent:{bg:'#5b6b8c',fg:'#fff',l:'غ',tt:'غياب'},wasabs:{bg:'#8b6fe0',fg:'#fff',l:'ك',tt:'كان غائبا'},'':{bg:'#3a3f52',fg:'rgba(255,255,255,.55)',l:'—',tt:'لم يُسجَّل'}};
+    const m=map[k||'']||map[''];
+    return `<span title="${m.tt}" style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9px;font-weight:900;font-size:20px;background:${m.bg};color:${m.fg};">${m.l}</span>`;
+  };
+  const cellOf=(h,s)=>{
+    const applies=h.classId===s.classId&&(!h.groupId||h.groupId===s.groupId);
+    if(!applies) return `<td style="text-align:center;padding:3px 2px;"><span title="الواجب لا يخص مجموعة الطالب" style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9px;font-weight:800;font-size:18px;background:#2a2e40;color:rgba(255,255,255,.25);">·</span></td>`;
+    return `<td style="text-align:center;padding:3px 2px;">${_box(_chwEff(h,s.id),s.id,h.id)}</td>`;
+  };
+  const nameColW='150px';
+  const rows=studs.map(s=>{
+    const mine=hws.filter(h=>h.classId===s.classId&&(!h.groupId||h.groupId===s.groupId));
+    const d=mine.filter(h=>_chwEff(h,s.id)==='done').length;
+    return `<tr data-name="${_honorEsc((s.fname+' '+s.lname+' '+(s.barcode||s.id||'')).toLowerCase())}">
+      <td title="${_honorEsc(s.fname+' '+s.lname)}" style="position:sticky;right:0;background:var(--bg2);z-index:1;white-space:nowrap;font-weight:700;padding:6px 10px;border-left:1px solid var(--border);width:${nameColW};min-width:${nameColW};max-width:${nameColW};overflow:hidden;text-overflow:ellipsis;">${_honorEsc(s.fname+' '+s.lname)}</td>
+      ${hws.map(h=>cellOf(h,s)).join('')}
+      <td style="text-align:center;font-weight:800;font-size:13px;padding:4px 8px;color:${mine.length&&d===mine.length?'var(--green)':'var(--text2)'};">${d}/${mine.length}</td></tr>`;
+  }).join('');
+  const thStyle='color:#fff;font-weight:800;font-size:11px;background:#1c2140;text-align:center;padding:6px 4px;';
+  const thead=`<th style="${thStyle}position:sticky;right:0;background:var(--bg3);z-index:3;text-align:right;padding:6px 10px;width:${nameColW};min-width:${nameColW};max-width:${nameColW};">الطالب</th>`
+    +hws.map(h=>`<th title="${_honorEsc(h.title)} — ${h.date}" style="${thStyle}width:84px;min-width:84px;max-width:84px;padding:7px 4px;vertical-align:bottom;"><div style="font-size:12.5px;line-height:1.3;white-space:normal;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">${_honorEsc(h.title)}</div><div style="font-size:11px;opacity:.85;margin-top:4px;font-weight:600;">${h.date.slice(8,10)}/${h.date.slice(5,7)}</div></th>`).join('')
+    +`<th style="${thStyle}width:44px;">حلّه</th>`;
+  document.getElementById('chw-panel').innerHTML=`
+    <div class="tc">
+      <div class="th" style="flex-wrap:wrap;gap:8px;">
+        <div class="tt">📊 عرض ${hws.length} واجبات معاً</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <input class="fi" id="chw-mq" placeholder="🔍 اسم الطالب أو الباركود..." oninput="hwMatrixSearch()" style="width:190px;" value="${_honorEsc(q0)}">
+          <button class="btn btn-secondary btn-sm" onclick="document.getElementById('chw-panel').innerHTML='';_chwMatrixIds=[];">✕ إغلاق</button>
+        </div>
+      </div>
+      <div style="padding:.4rem 1rem;font-size:10.5px;color:var(--text2);display:flex;gap:12px;flex-wrap:wrap;align-items:center;"><span><b style="color:var(--green);">ح</b> حلّه</span><span><b style="color:#f5a623;">ن</b> ناقص</span><span><b style="color:var(--red);">ل</b> لم يحلّه</span><span><b style="color:#8fa3c8;">غ</b> غياب</span><span><b style="color:#a78bfa;">ك</b> كان غائبا</span><span><b>—</b> لم يُسجَّل</span><span><b>·</b> لا يخص مجموعته</span><span style="opacity:.8;">· للعرض فقط</span></div>
+      <div id="chw-mscroll" style="padding:0 .7rem .7rem;max-height:600px;overflow:auto;">
+        <table style="border-collapse:collapse;font-size:12px;width:auto !important;"><thead><tr style="position:sticky;top:0;z-index:2;">${thead}</tr></thead><tbody id="chw-mtbody">${rows}</tbody></table>
+      </div>
+    </div>`;
+  { const sc=document.getElementById('chw-mscroll'); if(sc&&_oldM){ sc.scrollTop=_mTop; sc.scrollLeft=_mLeft; } }
+  if(q0) hwMatrixSearch();
+}
+function hwMatrixSearch(){
+  const q=(document.getElementById('chw-mq')?.value||'').trim().toLowerCase();
+  document.querySelectorAll('#chw-mtbody tr').forEach(r=>{ r.style.display=(!q||r.dataset.name.includes(q))?'':'none'; });
+}
+function hwMatrixCycle(hid,sid){
+  const h=(DB.centerHW||[]).find(x=>x.id===hid); if(!h) return;
+  if(!h.marks) h.marks={};
+  const order=['','done','partial','none']; const nx=order[(order.indexOf(h.marks[sid]||'')+1)%order.length];
+  if(nx) h.marks[sid]=nx; else delete h.marks[sid];
+  save();
+  const q=document.getElementById('chw-mq')?.value||'';
+  _hwMatrixRender(q); _chwRenderHistory();
+}
+// ── بحث عن طالب (اسم/باركود) وعرض كل واجبات السنتر الخاصة به ──
+function _chwFindStudents(q){
+  q=(q||'').trim().toLowerCase(); if(!q) return [];
+  return DB.students.filter(s=>(s.fname+' '+s.lname).toLowerCase().includes(q)||String(s.barcode||s.id||'').toLowerCase().includes(q)).slice(0,10);
+}
+// إخفاء/إظهار "واجبات السنتر السابقة" أثناء عرض واجبات طالب
+function _chwHistoryShow(on){ const c=document.getElementById('chw-history-card'); if(c) c.style.display=on?'':'none'; }
+function hwStudentSearchClear(){
+  const q=document.getElementById('chw-q'); if(q) q.value='';
+  document.getElementById('chw-panel').innerHTML='';
+  _chwHistoryShow(true);
+}
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape' && document.getElementById('chw-history-card')?.style.display==='none') hwStudentSearchClear();
+});
+function hwStudentSearch(){
+  const q=document.getElementById('chw-q')?.value||'';
+  const panel=document.getElementById('chw-panel');
+  if(!q.trim()){ panel.innerHTML=''; _chwHistoryShow(true); return; }
+  _chwHistoryShow(false);
+  const res=_chwFindStudents(q);
+  _chwOpenId=null; _chwMatrixIds=[];
+  if(res.length===1){ hwStudentView(res[0].id); return; }
+  panel.innerHTML=`<div class="tc"><div class="th"><div class="tt">🔍 نتائج البحث (${res.length})</div></div><div style="padding:.7rem;">`+
+    (res.map(s=>`<div onclick="hwStudentView('${s.id}')" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;background:var(--glass2);border:1px solid var(--border);border-radius:var(--rs);padding:.6rem .85rem;margin-bottom:6px;"><b>${_honorEsc(s.fname+' '+s.lname)}</b><span style="font-size:11px;color:var(--text2);">${clsN(s.classId)} · ${grpN(s.groupId)}</span></div>`).join('')||'<div class="empty"><div class="empty-ic">🔍</div><div>لا يوجد طالب بهذا الاسم أو الباركود</div></div>')+`</div></div>`;
+}
+function hwStudentView(sid){
+  const s=stu(sid); if(!s) return;
+  _chwHistoryShow(false);
+  const list=(DB.centerHW||[]).filter(h=>h.classId===s.classId&&(!h.groupId||h.groupId===s.groupId))
+    .sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt).localeCompare(String(a.createdAt)));
+  _chwPSC={};
+  const cnt=k=>list.filter(h=>_chwEff(h,sid)===k).length;
+  document.getElementById('chw-panel').innerHTML=`
+    <div class="tc">
+      <div class="th" style="flex-wrap:wrap;gap:8px;"><div class="tt">👤 ${_honorEsc(s.fname+' '+s.lname)} <span style="font-size:11px;color:var(--text2);font-weight:600;">· ${clsN(s.classId)} · ${grpN(s.groupId)}</span></div>
+        <button class="btn btn-secondary btn-sm" onclick="hwStudentSearchClear()">✕ إغلاق</button></div>
+      <div style="padding:.6rem 1rem;font-size:11.5px;color:var(--text2);display:flex;gap:14px;flex-wrap:wrap;"><span>📚 ${list.length} واجب</span><span style="color:var(--green);">✅ ${cnt('done')}</span><span style="color:#f5a623;">🔶 ${cnt('partial')}</span><span style="color:var(--red);">❌ ${cnt('none')}</span><span style="color:#8fa3c8;">🚫 ${cnt('absent')}</span><span style="color:#a78bfa;">📅 ${cnt('wasabs')}</span></div>
+      <div style="padding:0 .7rem .7rem;max-height:520px;overflow:auto;">
+        ${list.length?`<table style="width:100%;"><thead><tr><th>الواجب</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>${list.map(h=>{ const m=_CHW_ST[_chwEff(h,sid)]; return `<tr><td style="font-weight:600;">${_honorEsc(h.title)}</td><td style="font-size:11px;color:var(--text2);">${h.date}</td><td><span style="font-size:11px;font-weight:700;color:${m?m.c:'var(--text3)'};">${m?m.l:'لم يُسجَّل'}</span></td></tr>`; }).join('')}</tbody></table>`:'<div class="empty"><div class="empty-ic">🏫</div><div>لا توجد واجبات سنتر لهذا الطالب</div></div>'}
+      </div>
+    </div>`;
+}
+// تغيير الصف/المجموعة يحدّث القائمة المعروضة (واجب مفتوح أو جدول متعدد) فوراً
+function _chwFilterChanged(){
+  _chwRenderHistory();
+  if(_chwOpenId && (DB.centerHW||[]).some(h=>h.id===_chwOpenId)) hwCenterOpen(_chwOpenId,true);
+  else if(_chwMatrixIds.length && document.getElementById('chw-mtbody')) _hwMatrixRender(document.getElementById('chw-mq')?.value||'');
+}
+function hwCenterDelete(id){
+  if(!confirm('حذف هذا الواجب وكل تسجيلات الطلاب عليه؟')) return;
+  DB.centerHW=(DB.centerHW||[]).filter(x=>x.id!==id); _chwSel.delete(id); save();
+  if(_chwOpenId===id){ _chwOpenId=null; document.getElementById('chw-panel').innerHTML=''; }
+  _chwRenderHistory();
+}
+
 function renderAssignments(){
+  _hwApplyMode();
   const csel=document.getElementById('asgn-cls'); if(csel) csel.innerHTML='<option value="">الكل</option>'+DB.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
   filterAsgnGroups();
   document.getElementById('asgn-list').innerHTML=DB.assignments.slice().reverse().map(a=>`
