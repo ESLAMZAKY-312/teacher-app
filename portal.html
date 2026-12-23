@@ -379,12 +379,14 @@ function doLogin(){
   );
   if(!s){ document.getElementById('login-err').style.display='block'; return; }
   currentStu = s;
+  try{ sessionStorage.setItem('portal_stu_id', s.id); }catch(e){}
   document.getElementById('login-err').style.display = 'none';
   renderPortal(s);
 }
 
 function doLogout(){
   currentStu = null;
+  try{ sessionStorage.removeItem('portal_stu_id'); }catch(e){}
   document.getElementById('portal-screen').style.display = 'none';
   document.getElementById('login-screen').style.display = 'flex';
   document.getElementById('inp-barcode').value = '';
@@ -1234,7 +1236,22 @@ function switchTab(id,btn){
 // ══ تسجيل دخول تلقائي من الرابط المباشر (#auto:barcode:pin) ══
 function _checkAutoLogin(){
   const hash = location.hash;
-  if(!hash || !hash.startsWith('#auto:')) return false;
+  if(!hash || !hash.startsWith('#auto:')){
+    // استرجاع الجلسة بعد تحديث الصفحة (Refresh) — محفوظة في نفس التبويب فقط وبتتمسح بقفله أو بتسجيل الخروج
+    if(currentStu) return true; // مسجّل دخوله بالفعل (وصل تحديث جديد) — لا نعيد الرسم
+    try{
+      const sid = sessionStorage.getItem('portal_stu_id');
+      const s = sid && schoolData?.students?.find(x=>x.id===sid);
+      if(s){
+        currentStu = s;
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('login-screen').style.display = 'none';
+        renderPortal(s);
+        return true;
+      }
+    }catch(e){}
+    return false;
+  }
   try{
     const parts = hash.slice(1).split(':');
     const barcode = decodeURIComponent(parts[1]||'');
@@ -1246,6 +1263,7 @@ function _checkAutoLogin(){
     );
     if(s){
       currentStu = s;
+      try{ sessionStorage.setItem('portal_stu_id', s.id); }catch(e){}
       document.getElementById('loading').style.display = 'none';
       document.getElementById('login-screen').style.display = 'none';
       renderPortal(s);
