@@ -1087,7 +1087,7 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
     <div class="tc" style="margin-bottom:1rem;">
       <div class="th"><div class="tt">🏫 إضافة واجب سنتر</div></div>
       <div style="padding:.8rem 1rem;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
-        <div class="fg" style="margin:0;flex:2 1 200px;min-width:160px;"><label class="fl">عنوان الواجب</label><input class="fi" id="chw-title" placeholder="مثال: واجب الدرس الأول..." onkeydown="if(event.key==='Enter')hwCenterAdd()"></div>
+        <div class="fg" style="margin:0;flex:2 1 200px;min-width:160px;"><label class="fl">عنوان الواجب</label><input class="fi" id="chw-title" placeholder="مثال: واجب الدرس الأول..." oninput="_chwRenderHistory()" onkeydown="if(event.key==='Enter')hwCenterAdd()"></div>
         <div class="fg" style="margin:0;flex:1 1 130px;min-width:120px;"><label class="fl">الصف</label><select class="fs" id="chw-cls" onchange="hwFilterGroups();_chwFilterChanged()"></select></div>
         <div class="fg" style="margin:0;flex:1 1 150px;min-width:130px;"><label class="fl">المجموعة</label><select class="fs" id="chw-grp" onchange="_chwFilterChanged()"></select></div>
         <div class="fg" style="margin:0;flex:1 1 140px;min-width:130px;"><label class="fl">التاريخ</label><input type="date" class="fi" id="chw-date"></div>
@@ -1099,7 +1099,6 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
     <div class="tc" id="chw-history-card" style="margin-top:1rem;">
       <div class="th" style="flex-wrap:wrap;gap:6px;"><div class="tt">🗂️ واجبات السنتر السابقة</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="btn btn-secondary btn-sm" onclick="hwPickLast(5)">آخر 5</button>
           <button class="btn btn-secondary btn-sm" onclick="hwPickAll(true)">تحديد الكل</button>
           <button class="btn btn-secondary btn-sm" onclick="hwPickAll(false)">إلغاء</button>
           <button class="btn btn-primary btn-sm" onclick="hwMatrixOpen()">📊 عرض المحدد معاً</button>
@@ -9866,7 +9865,7 @@ function saveAssignment(){ const t=document.getElementById('asgn-title').value.t
 // ================================================================
 let _hwMode=(function(){ try{ return sessionStorage.getItem('etp_hw_mode')||'center'; }catch(e){ return 'center'; } })();
 let _chwOpenId=null;
-const _CHW_ST={done:{l:'✅ حلّه',c:'var(--green)',bg:'rgba(34,201,122,.15)'},partial:{l:'🔶 ناقص',c:'#f5a623',bg:'rgba(245,166,35,.15)'},none:{l:'❌ لم يحلّه',c:'var(--red)',bg:'rgba(255,77,109,.15)'},absent:{l:'🚫 غياب',c:'#8fa3c8',bg:'rgba(120,140,190,.2)'},wasabs:{l:'📅 كان غائبا',c:'#a78bfa',bg:'rgba(167,139,250,.18)'}};
+const _CHW_ST={done:{l:'✅ محلول',c:'var(--green)',bg:'rgba(34,201,122,.15)'},partial:{l:'🔶 ناقص',c:'#f5a623',bg:'rgba(245,166,35,.15)'},none:{l:'❌ لم يحلّه',c:'var(--red)',bg:'rgba(255,77,109,.15)'},absent:{l:'🚫 غياب',c:'#8fa3c8',bg:'rgba(120,140,190,.2)'},wasabs:{l:'📅 كان غائبا',c:'#a78bfa',bg:'rgba(167,139,250,.18)'}};
 // ── الحالة الفعلية: الحالة المسجّلة، وإن لم تُسجَّل فتُستكمل تلقائياً من الحضور (غياب يوم الواجب / غياب الحصة السابقة) ──
 let _chwPSC={};
 function _chwPrevSessDate(s,date){
@@ -9880,12 +9879,24 @@ function _chwPrevSessDate(s,date){
   }
   return _chwPSC[k]=res;
 }
+// تاريخ الواجب الفعلي للطالب: تاريخ مجموعته إن وُجد وإلا تاريخ الواجب العام
+function _chwDateFor(h,s){ return (h.groupDates&&s&&h.groupDates[s.groupId])||h.date; }
 function _chwAuto(h,sid){
   const s=stu(sid); if(!s) return '';
-  const a=(DB.attendance||{})[h.date]?.[sid];
+  const hd=_chwDateFor(h,s);
+  const a=(DB.attendance||{})[hd]?.[sid];
   if(a==='absent') return 'absent';
-  const pd=_chwPrevSessDate(s,h.date);
+  const pd=_chwPrevSessDate(s,hd);
   if(pd && (DB.attendance[pd]||{})[sid]==='absent') return 'wasabs';
+  // لم تُسجَّل أي حالة: تُعتبر "محلول" تلقائياً بعد انتهاء وقت الحصة
+  const td=localDate();
+  if(hd<td) return 'done';
+  if(hd===td){
+    const g=(DB.groups||[]).find(x=>x.id===(h.groupId||s.groupId));
+    const to=g?_toMin(_grpResolvedTo(g)):null;
+    const now=new Date(), nm=now.getHours()*60+now.getMinutes();
+    if(to!==null && nm>=to) return 'done';
+  }
   return '';
 }
 function _chwEff(h,sid){ return (h.marks&&h.marks[sid])||_chwAuto(h,sid); }
@@ -9940,7 +9951,8 @@ function _chwStudentsView(h){
   return _chwStudents(h).filter(s=>(!f.cls||s.classId===f.cls)&&(!f.grp||s.groupId===f.grp));
 }
 function _chwStudents(h){
-  return DB.students.filter(s=>s.classId===h.classId&&(!h.groupId||s.groupId===h.groupId))
+  // المستبعدون (غياب 3 أيام متتالية) لا يظهرون إلا بعد تسجيل حضورهم من جديد — وحالاتهم السابقة محفوظة وتعود معهم
+  return DB.students.filter(s=>s.classId===h.classId&&(!h.groupId||s.groupId===h.groupId)&&!isStuFinExcluded(s.id))
     .sort((a,b)=>String(a.fname+a.lname).localeCompare(String(b.fname+b.lname),'ar',{numeric:true}));
 }
 // كل واجبات السنتر السابقة التي تخص الطالب قبل واجب معيّن (الأحدث أولاً)
@@ -9968,7 +9980,6 @@ function hwCenterOpen(id,keepScroll){
     return `<tr data-name="${_honorEsc((s.fname+' '+s.lname+' '+(s.barcode||s.id||'')).toLowerCase())}">
       <td style="width:40px;padding:3px 6px;"><div style="width:28px;height:28px;border-radius:50%;background:${s.color||'#4f7cff'}22;border:2px solid ${s.color||'#4f7cff'}55;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:${s.color||'#4f7cff'};">${_honorEsc((s.fname?.[0]||'')+(s.lname?.[0]||'')||'?')}</div></td>
       <td><div style="font-weight:700;font-size:13px;">${_honorEsc(s.fname+' '+s.lname)}</div><div style="font-size:9.5px;margin-top:0;"><span style="font-family:monospace;font-weight:700;color:var(--accent);">${_honorEsc(s.barcode||s.id||'')}</span></div></td>
-      <td style="font-size:12px;color:var(--text2);">${grpN(s.groupId)}</td>
       <td style="font-size:11.5px;">${last?`<div style="font-weight:600;">${_honorEsc(last.title)}</div><div style="font-size:10px;color:var(--text2);margin:2px 0;">${last.date}</div>${stBadge(_chwEff(last,s.id))}${prev.length>1?`<div><a href="javascript:void(0)" onclick="hwCenterPrevAll('${h.id}','${s.id}')" style="font-size:10px;color:var(--accent);">عرض كل السابق (${prev.length})</a></div>`:''}`:'<span style="font-size:11px;color:var(--text3);">لا يوجد واجب سابق</span>'}</td>
       <td><div style="display:flex;gap:5px;flex-wrap:wrap;">${btn('done')}${btn('partial')}${btn('none')}${btn('absent')}${btn('wasabs')}</div></td>
     </tr>`;
@@ -9976,8 +9987,9 @@ function hwCenterOpen(id,keepScroll){
   document.getElementById('chw-panel').innerHTML=`
     <div class="tc">
       <div class="th" style="flex-wrap:wrap;gap:8px;">
-        <div class="tt">📋 ${_honorEsc(h.title)} <span style="font-size:11px;color:var(--text2);font-weight:600;">· ${h.date} · ${clsN(h.classId)} · ${h.groupId?grpN(h.groupId):'كل المجموعات'}${_fv.grp&&!h.groupId?' · المعروض: '+grpN(_fv.grp):''}</span></div>
+        <div class="tt">📋 ${_honorEsc(h.title)} <span style="font-size:11px;color:var(--text2);font-weight:600;">· ${h.date} · ${clsN(h.classId)} · ${h.groupId?grpN(h.groupId):(_fv.grp?grpN(_fv.grp):'كل المجموعات')}</span></div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" onclick="hwGroupDates('${h.id}')" title="تاريخ الواجب لكل مجموعة">📅 تواريخ المجموعات${h.groupDates&&Object.keys(h.groupDates).length?' ('+Object.keys(h.groupDates).length+')':''}</button>
           <input class="fi" id="chw-search" placeholder="🔍 اسم الطالب أو الباركود..." oninput="hwCenterSearch()" style="width:170px;">
           <button class="btn btn-secondary btn-sm" onclick="document.getElementById('chw-panel').innerHTML='';_chwOpenId=null;">✕ إغلاق</button>
         </div>
@@ -9986,7 +9998,7 @@ function hwCenterOpen(id,keepScroll){
         <span>👥 ${studs.length} طالب</span><span style="color:var(--green);">✅ ${done}</span><span style="color:#f5a623;">🔶 ${part}</span><span style="color:var(--red);">❌ ${none}</span><span style="color:#8fa3c8;">🚫 ${absn}</span><span style="color:#a78bfa;">📅 ${wasn}</span>
       </div>
       <div id="chw-scroll" style="padding:0 .7rem .7rem;max-height:560px;overflow:auto;">
-        ${studs.length?`<style>#chw-tbody td{padding:3px 8px !important;line-height:1.25;}</style><table style="width:100%;"><thead><tr><th></th><th>الاسم</th><th>المجموعة</th><th>الواجب الماضي</th><th>هذا الواجب</th></tr></thead><tbody id="chw-tbody">${rows}</tbody></table>`:'<div class="empty"><div class="empty-ic">👥</div><div>لا يوجد طلاب في الصف/المجموعة المختارة</div></div>'}
+        ${studs.length?`<style>#chw-tbody td{padding:3px 8px !important;line-height:1.25;}</style><table style="width:100%;"><thead><tr><th></th><th>الاسم</th><th>الواجب الماضي</th><th>هذا الواجب</th></tr></thead><tbody id="chw-tbody">${rows}</tbody></table>`:'<div class="empty"><div class="empty-ic">👥</div><div>لا يوجد طلاب في الصف/المجموعة المختارة</div></div>'}
       </div>
     </div>`;
   if(keepScroll){ const sc=document.getElementById('chw-scroll'); if(sc) sc.scrollTop=_scTop; }
@@ -10013,22 +10025,29 @@ function hwCenterPrevAll(id,sid){
   const ov=document.createElement('div');
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
   ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
-  ov.innerHTML=`<div style="background:var(--card);border:1px solid var(--border);border-radius:14px;max-width:460px;width:100%;max-height:80vh;overflow:auto;padding:1rem;">
+  ov.innerHTML=`<div style="background:var(--bg2,#161a2e);border:1px solid var(--border);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6);max-width:460px;width:100%;max-height:80vh;overflow:auto;padding:1rem;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.6rem;"><b>الواجبات السابقة — ${_honorEsc(s.fname+' '+s.lname)}</b><button class="btn btn-secondary btn-sm" onclick="this.closest('div[style*=fixed]').remove()">✕</button></div>${body}</div>`;
   document.body.appendChild(ov);
 }
 function _chwRenderHistory(){
+  _chwPSC={};
   const box=document.getElementById('chw-history'); if(!box) return;
   const cid=document.getElementById('chw-cls')?.value||'', gid=document.getElementById('chw-grp')?.value||'';
-  const list=(DB.centerHW||[]).filter(h=>(!cid||h.classId===cid)&&(!gid||!h.groupId||h.groupId===gid))
+  const tq=(document.getElementById('chw-title')?.value||'').trim().toLowerCase();
+  if(!tq&&!cid&&!gid){
+    box.innerHTML='<div class="empty"><div class="empty-ic">🔎</div><div>اكتب اسم الواجب أو اختر الصف/المجموعة أو ابحث عن طالب لعرض الواجبات</div></div>';
+    return;
+  }
+  const list=(DB.centerHW||[]).filter(h=>(!cid||h.classId===cid)&&(!gid||!h.groupId||h.groupId===gid)&&(!tq||String(h.title).toLowerCase().includes(tq)))
     .slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.createdAt).localeCompare(String(a.createdAt)));
   box.innerHTML=list.map(h=>{
-    const n=_chwStudents(h).length, d=Object.values(h.marks||{}).filter(v=>v==='done').length;
+    const _sl=_chwStudents(h), n=_sl.length, d=_sl.filter(s=>_chwEff(h,s.id)==='done').length;
     return `<div style="display:flex;align-items:center;gap:8px;background:var(--glass2);border:1px solid var(--border);border-radius:var(--rs);padding:.7rem .85rem;margin-bottom:7px;">
       <input type="checkbox" class="chw-sel" data-id="${h.id}" ${_chwSel.has(h.id)?'checked':''} onchange="hwPickToggle('${h.id}',this.checked)" style="width:17px;height:17px;accent-color:var(--accent);cursor:pointer;flex-shrink:0;">
       <div style="flex:1;cursor:pointer;" onclick="hwCenterOpen('${h.id}')"><div style="font-weight:700;font-size:13px;">${_honorEsc(h.title)}</div>
-        <div style="font-size:10.5px;color:var(--text2);margin-top:2px;">${h.date} · ${clsN(h.classId)} · ${h.groupId?grpN(h.groupId):'كل المجموعات'} · حلّه ${d}/${n}</div></div>
+        <div style="font-size:10.5px;color:var(--text2);margin-top:2px;">${h.date} · ${clsN(h.classId)} · ${h.groupId?grpN(h.groupId):'كل المجموعات'} · محلول ${d}/${n}</div></div>
       <button class="btn btn-primary btn-sm" onclick="hwCenterOpen('${h.id}')">فتح</button>
+      <button class="btn btn-secondary btn-sm" onclick="hwCenterEdit('${h.id}')">✏️ تعديل</button>
       <button class="btn btn-danger btn-sm" onclick="hwCenterDelete('${h.id}')">🗑</button></div>`;
   }).join('')||'<div class="empty"><div class="empty-ic">🏫</div><div>لا توجد واجبات سنتر</div></div>';
 }
@@ -10063,7 +10082,7 @@ function _hwMatrixRender(keepQ){
   const studs=[...sm.values()].sort((a,b)=>String(a.fname+a.lname).localeCompare(String(b.fname+b.lname),'ar',{numeric:true}));
   // خلايا بنفس حجم شبكة الحضور والغياب (30×30) وبنفس ألوان حالات الواجب
   const _box=(k,sid,hid)=>{
-    const map={done:{bg:'var(--green)',fg:'#fff',l:'ح',tt:'حلّه'},partial:{bg:'#f5a623',fg:'#1a1f2e',l:'ن',tt:'ناقص'},none:{bg:'var(--red)',fg:'#fff',l:'ل',tt:'لم يحلّه'},absent:{bg:'#5b6b8c',fg:'#fff',l:'غ',tt:'غياب'},wasabs:{bg:'#8b6fe0',fg:'#fff',l:'ك',tt:'كان غائبا'},'':{bg:'#3a3f52',fg:'rgba(255,255,255,.55)',l:'—',tt:'لم يُسجَّل'}};
+    const map={done:{bg:'var(--green)',fg:'#fff',l:'م',tt:'محلول'},partial:{bg:'#f5a623',fg:'#1a1f2e',l:'ن',tt:'ناقص'},none:{bg:'var(--red)',fg:'#fff',l:'ل',tt:'لم يحلّه'},absent:{bg:'#5b6b8c',fg:'#fff',l:'غ',tt:'غياب'},wasabs:{bg:'#8b6fe0',fg:'#fff',l:'ك',tt:'كان غائبا'},'':{bg:'#3a3f52',fg:'rgba(255,255,255,.55)',l:'—',tt:'لم يُسجَّل'}};
     const m=map[k||'']||map[''];
     return `<span title="${m.tt}" style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9px;font-weight:900;font-size:20px;background:${m.bg};color:${m.fg};">${m.l}</span>`;
   };
@@ -10072,19 +10091,19 @@ function _hwMatrixRender(keepQ){
     if(!applies) return `<td style="text-align:center;padding:3px 2px;"><span title="الواجب لا يخص مجموعة الطالب" style="display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9px;font-weight:800;font-size:18px;background:#2a2e40;color:rgba(255,255,255,.25);">·</span></td>`;
     return `<td style="text-align:center;padding:3px 2px;">${_box(_chwEff(h,s.id),s.id,h.id)}</td>`;
   };
-  const nameColW='150px';
+  const nameColW='auto';
   const rows=studs.map(s=>{
     const mine=hws.filter(h=>h.classId===s.classId&&(!h.groupId||h.groupId===s.groupId));
     const d=mine.filter(h=>_chwEff(h,s.id)==='done').length;
     return `<tr data-name="${_honorEsc((s.fname+' '+s.lname+' '+(s.barcode||s.id||'')).toLowerCase())}">
-      <td title="${_honorEsc(s.fname+' '+s.lname)}" style="position:sticky;right:0;background:var(--bg2);z-index:1;white-space:nowrap;font-weight:700;padding:6px 10px;border-left:1px solid var(--border);width:${nameColW};min-width:${nameColW};max-width:${nameColW};overflow:hidden;text-overflow:ellipsis;">${_honorEsc(s.fname+' '+s.lname)}</td>
+      <td title="${_honorEsc(s.fname+' '+s.lname)}" style="position:sticky;right:0;background:var(--bg2);z-index:1;white-space:nowrap;font-weight:700;padding:6px 10px;border-left:1px solid var(--border);min-width:210px;">${_honorEsc(s.fname+' '+s.lname)}</td>
       ${hws.map(h=>cellOf(h,s)).join('')}
       <td style="text-align:center;font-weight:800;font-size:13px;padding:4px 8px;color:${mine.length&&d===mine.length?'var(--green)':'var(--text2)'};">${d}/${mine.length}</td></tr>`;
   }).join('');
   const thStyle='color:#fff;font-weight:800;font-size:11px;background:#1c2140;text-align:center;padding:6px 4px;';
-  const thead=`<th style="${thStyle}position:sticky;right:0;background:var(--bg3);z-index:3;text-align:right;padding:6px 10px;width:${nameColW};min-width:${nameColW};max-width:${nameColW};">الطالب</th>`
-    +hws.map(h=>`<th title="${_honorEsc(h.title)} — ${h.date}" style="${thStyle}width:84px;min-width:84px;max-width:84px;padding:7px 4px;vertical-align:bottom;"><div style="font-size:12.5px;line-height:1.3;white-space:normal;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;">${_honorEsc(h.title)}</div><div style="font-size:11px;opacity:.85;margin-top:4px;font-weight:600;">${h.date.slice(8,10)}/${h.date.slice(5,7)}</div></th>`).join('')
-    +`<th style="${thStyle}width:44px;">حلّه</th>`;
+  const thead=`<th style="${thStyle}position:sticky;right:0;background:var(--bg3);z-index:3;text-align:right;padding:6px 10px;min-width:210px;white-space:nowrap;">الطالب</th>`
+    +hws.map(h=>`<th title="${_honorEsc(h.title)} — ${h.date}" style="${thStyle}min-width:170px;padding:7px 8px;vertical-align:bottom;"><div style="font-size:12.5px;line-height:1.3;white-space:normal;word-break:normal;">${_honorEsc(h.title)}</div><div style="font-size:11px;opacity:.85;margin-top:4px;font-weight:600;">${h.date.slice(8,10)}/${h.date.slice(5,7)}</div></th>`).join('')
+    +`<th style="${thStyle}width:44px;">محلول</th>`;
   document.getElementById('chw-panel').innerHTML=`
     <div class="tc">
       <div class="th" style="flex-wrap:wrap;gap:8px;">
@@ -10094,7 +10113,7 @@ function _hwMatrixRender(keepQ){
           <button class="btn btn-secondary btn-sm" onclick="document.getElementById('chw-panel').innerHTML='';_chwMatrixIds=[];">✕ إغلاق</button>
         </div>
       </div>
-      <div style="padding:.4rem 1rem;font-size:10.5px;color:var(--text2);display:flex;gap:12px;flex-wrap:wrap;align-items:center;"><span><b style="color:var(--green);">ح</b> حلّه</span><span><b style="color:#f5a623;">ن</b> ناقص</span><span><b style="color:var(--red);">ل</b> لم يحلّه</span><span><b style="color:#8fa3c8;">غ</b> غياب</span><span><b style="color:#a78bfa;">ك</b> كان غائبا</span><span><b>—</b> لم يُسجَّل</span><span><b>·</b> لا يخص مجموعته</span><span style="opacity:.8;">· للعرض فقط</span></div>
+      <div style="padding:.4rem 1rem;font-size:10.5px;color:var(--text2);display:flex;gap:12px;flex-wrap:wrap;align-items:center;"><span><b style="color:var(--green);">م</b> محلول</span><span><b style="color:#f5a623;">ن</b> ناقص</span><span><b style="color:var(--red);">ل</b> لم يحلّه</span><span><b style="color:#8fa3c8;">غ</b> غياب</span><span><b style="color:#a78bfa;">ك</b> كان غائبا</span><span><b>—</b> لم يُسجَّل</span><span><b>·</b> لا يخص مجموعته</span><span style="opacity:.8;">· للعرض فقط</span></div>
       <div id="chw-mscroll" style="padding:0 .7rem .7rem;max-height:600px;overflow:auto;">
         <table style="border-collapse:collapse;font-size:12px;width:auto !important;"><thead><tr style="position:sticky;top:0;z-index:2;">${thead}</tr></thead><tbody id="chw-mtbody">${rows}</tbody></table>
       </div>
@@ -10163,6 +10182,73 @@ function _chwFilterChanged(){
   _chwRenderHistory();
   if(_chwOpenId && (DB.centerHW||[]).some(h=>h.id===_chwOpenId)) hwCenterOpen(_chwOpenId,true);
   else if(_chwMatrixIds.length && document.getElementById('chw-mtbody')) _hwMatrixRender(document.getElementById('chw-mq')?.value||'');
+}
+function hwGroupDates(id){
+  const h=(DB.centerHW||[]).find(x=>x.id===id); if(!h) return;
+  const old=document.getElementById('chw-gd-ov'); if(old) old.remove();
+  const gs=DB.groups.filter(g=>h.groupId?g.id===h.groupId:g.classId===h.classId);
+  const ov=document.createElement('div'); ov.id='chw-gd-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+  ov.innerHTML=`<div style="background:var(--bg2,#161a2e);border:1px solid var(--border);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6);max-width:460px;width:100%;max-height:85vh;overflow:auto;padding:1.1rem;">
+    <div style="font-weight:800;font-size:15px;">📅 تاريخ الواجب لكل مجموعة</div>
+    <div style="font-size:11px;color:var(--text2);margin:4px 0 12px;">${_honorEsc(h.title)} — التاريخ العام: ${h.date}. حالات الغياب والتفعيل التلقائي بتتحسب على تاريخ كل مجموعة.</div>
+    ${gs.length?gs.map(g=>`<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><div style="flex:1;font-weight:700;font-size:12.5px;">${_honorEsc(g.name)}</div><input type="date" class="fi chw-gd" data-g="${g.id}" value="${(h.groupDates&&h.groupDates[g.id])||h.date}" style="width:160px;"></div>`).join(''):'<div class="empty">لا توجد مجموعات لهذا الصف</div>'}
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+      <button class="btn btn-secondary btn-sm" onclick="document.getElementById('chw-gd-ov').remove()">إلغاء</button>
+      <button class="btn btn-primary btn-sm" onclick="hwGroupDatesSave('${h.id}')">💾 حفظ</button></div></div>`;
+  document.body.appendChild(ov);
+}
+function hwGroupDatesSave(id){
+  const h=(DB.centerHW||[]).find(x=>x.id===id); if(!h) return;
+  const gd={};
+  document.querySelectorAll('#chw-gd-ov .chw-gd').forEach(i=>{ if(i.value&&i.value!==h.date) gd[i.dataset.g]=i.value; });
+  h.groupDates=gd; save();
+  document.getElementById('chw-gd-ov').remove();
+  toast('✅ تم حفظ تواريخ المجموعات');
+  _chwRenderHistory();
+  if(_chwOpenId===id) hwCenterOpen(id,true);
+  else if(document.getElementById('chw-mtbody')) _hwMatrixRender(document.getElementById('chw-mq')?.value||'');
+}
+function hwCenterEdit(id){
+  const h=(DB.centerHW||[]).find(x=>x.id===id); if(!h) return;
+  const old=document.getElementById('chw-edit-ov'); if(old) old.remove();
+  const ov=document.createElement('div'); ov.id='chw-edit-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+  const lbl='font-size:11px;font-weight:700;color:var(--text2);margin-bottom:3px;display:block;';
+  ov.innerHTML=`<div style="background:var(--bg2,#161a2e);border:1px solid var(--border);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6);max-width:420px;width:100%;padding:1.1rem;">
+    <div style="font-weight:800;font-size:15px;margin-bottom:12px;">✏️ تعديل الواجب</div>
+    <label style="${lbl}">عنوان الواجب</label><input class="fi" id="che-title" value="${_honorEsc(h.title)}" style="margin-bottom:9px;">
+    <label style="${lbl}">الصف</label><select class="fi" id="che-cls" onchange="_cheGroups()" style="margin-bottom:9px;">${DB.classes.map(c=>`<option value="${c.id}" ${c.id===h.classId?'selected':''}>${c.name}</option>`).join('')}</select>
+    <label style="${lbl}">المجموعة</label><select class="fi" id="che-grp" style="margin-bottom:9px;"></select>
+    <label style="${lbl}">التاريخ</label><input type="date" class="fi" id="che-date" value="${h.date}" style="margin-bottom:14px;">
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn btn-secondary btn-sm" onclick="document.getElementById('chw-edit-ov').remove()">إلغاء</button>
+      <button class="btn btn-primary btn-sm" onclick="hwCenterEditSave('${h.id}')">💾 حفظ</button></div></div>`;
+  document.body.appendChild(ov);
+  _cheGroups(h.groupId);
+}
+function _cheGroups(sel){
+  const cid=document.getElementById('che-cls').value, g=document.getElementById('che-grp');
+  g.innerHTML='<option value="">كل المجموعات</option>'+DB.groups.filter(x=>x.classId===cid).map(x=>`<option value="${x.id}">${x.name}</option>`).join('');
+  if(typeof sel==='string') g.value=sel;
+}
+function hwCenterEditSave(id){
+  const h=(DB.centerHW||[]).find(x=>x.id===id); if(!h) return;
+  const title=(document.getElementById('che-title').value||'').trim();
+  const cid=document.getElementById('che-cls').value, gid=document.getElementById('che-grp').value;
+  const date=document.getElementById('che-date').value;
+  if(!title){ toast('أدخل عنوان الواجب','e'); return; }
+  if(!cid){ toast('اختر الصف','e'); return; }
+  if(!date){ toast('اختر التاريخ','e'); return; }
+  h.title=title; h.classId=cid; h.groupId=gid||''; h.date=date;
+  save();
+  document.getElementById('chw-edit-ov').remove();
+  toast('✅ تم تعديل الواجب');
+  _chwRenderHistory();
+  if(_chwOpenId===id) hwCenterOpen(id,true);
+  else if(document.getElementById('chw-mtbody')) _hwMatrixRender(document.getElementById('chw-mq')?.value||'');
 }
 function hwCenterDelete(id){
   if(!confirm('حذف هذا الواجب وكل تسجيلات الطلاب عليه؟')) return;
