@@ -138,7 +138,7 @@ tbody tr:last-child td{border-bottom:none;}
       <button class="tab-btn" onclick="switchTab('pays',this)">💰 المدفوعات</button>
       <button class="tab-btn" onclick="switchTab('beh',this)">🌟 السلوك والتقييم</button>
       <button class="tab-btn" onclick="switchTab('grades',this)">📝 الدرجات</button>
-      <button class="tab-btn" onclick="switchTab('files',this)">📁 الملفات</button>
+      <button class="tab-btn" onclick="switchTab('files',this)">📁 الواجبات والملفات</button>
       <button class="tab-btn" onclick="switchTab('mcq',this)">📋 امتحانات إلكترونية</button>
     </div>
 
@@ -472,7 +472,56 @@ function renderInfo(s){
   ).join('');
 }
 
-// ── تبويب: الملفات ──
+// ── واجبات السنتر: نفس منطق برنامج الإدارة (حالة مسجّلة، وإلا تُستكمل تلقائياً من الحضور) ──
+const _CHW_PT={
+  done:{l:'✅ محلول',c:'#22c97a',bg:'rgba(34,201,122,.15)'},
+  partial:{l:'🔶 ناقص',c:'#f5a623',bg:'rgba(245,166,35,.15)'},
+  none:{l:'❌ لم يحلّه',c:'#ff4d6d',bg:'rgba(255,77,109,.15)'},
+  absent:{l:'🚫 غياب',c:'#8fa3c8',bg:'rgba(120,140,190,.2)'},
+  wasabs:{l:'📅 كان غائبا',c:'#a78bfa',bg:'rgba(167,139,250,.18)'}
+};
+function _pLocalDate(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function _pToMin(t){ if(!t) return null; const a=(t+'').split(':').map(Number); return isNaN(a[0])?null:a[0]*60+(a[1]||0); }
+function _pGrpTo(g){ if(!g) return ''; if(g.timeTo) return g.timeTo; if(g.time){ const p=g.time.split(/\s*[-—–]\s*/); return (p[1]||'').trim(); } return ''; }
+function _chwPortalStatus(h,s){
+  const m=(h.marks||{})[s.id]; if(m) return m;
+  const att=schoolData?.attendance||{};
+  const hd=(h.groupDates&&h.groupDates[s.groupId])||h.date;
+  if((att[hd]||{})[s.id]==='absent') return 'absent';
+  // الحصة السابقة لمجموعة الطالب
+  const gs=new Set((schoolData?.students||[]).filter(x=>x.groupId===s.groupId).map(x=>x.id));
+  const pd=Object.keys(att).filter(d=>d<hd).sort().reverse().find(d=>{ const r=att[d]||{}; return Object.keys(r).some(id=>gs.has(id)&&r[id]&&r[id]!=='holiday'); });
+  if(pd && (att[pd]||{})[s.id]==='absent') return 'wasabs';
+  const td=_pLocalDate();
+  if(hd<td) return 'done';
+  if(hd===td){
+    const to=_pToMin(_pGrpTo(grpInfo(h.groupId||s.groupId)));
+    const n=new Date();
+    if(to!==null && n.getHours()*60+n.getMinutes()>=to) return 'done';
+  }
+  return '';
+}
+function _centerHWHtml(s){
+  const list=(schoolData?.centerHW||[]).filter(h=>h&&h.classId===s.classId&&(!h.groupId||h.groupId===s.groupId))
+    .sort((a,b)=>String(((b.groupDates&&b.groupDates[s.groupId])||b.date)||'').localeCompare(String(((a.groupDates&&a.groupDates[s.groupId])||a.date)||'')));
+  const rows=list.length?list.map(h=>{
+    const st=_CHW_PT[_chwPortalStatus(h,s)];
+    const d=(h.groupDates&&h.groupDates[s.groupId])||h.date||'—';
+    return '<div class="file-card" style="align-items:center;gap:10px;">'
+      +'<div style="display:flex;align-items:center;gap:10px;min-width:0;">'
+      +'<span style="font-size:22px;flex-shrink:0;">🏫</span>'
+      +'<div style="min-width:0;"><div style="font-weight:800;font-size:13.5px;">'+(h.title||'واجب')+'</div>'
+      +'<div style="font-size:10.5px;color:var(--text2);margin-top:2px;">📆 '+d+'</div></div></div>'
+      +(st?'<span style="font-size:11.5px;font-weight:800;padding:4px 12px;border-radius:14px;white-space:nowrap;background:'+st.bg+';color:'+st.c+';">'+st.l+'</span>'
+          :'<span style="font-size:11px;color:var(--text3);white-space:nowrap;">قيد المتابعة</span>')
+      +'</div>';
+  }).join(''):'<div class="empty" style="padding:20px 0;"><div class="empty-ic">🏫</div><div>لا توجد واجبات سنتر</div></div>';
+  return '<div style="font-size:12px;font-weight:800;color:var(--green);margin-bottom:10px;display:flex;align-items:center;gap:6px;">'
+    +'🏫 واجبات السنتر'
+    +'<span style="background:rgba(34,201,122,.15);color:var(--green);padding:2px 8px;border-radius:10px;font-size:10px;">'+list.length+'</span></div>'+rows+'<div style="height:18px;"></div>';
+}
+
+// ── تبويب: الواجبات والملفات ──
 function renderFiles(s){
   const el = document.getElementById('files-list');
 
@@ -543,7 +592,7 @@ function renderFiles(s){
         +'</div>').join('')
     : '<div class="empty" style="padding:20px 0;"><div class="empty-ic">📁</div><div>لا توجد ملفات مرفوعة</div></div>';
 
-  el.innerHTML =
+  el.innerHTML = _centerHWHtml(s) +
     // ── قسم الواجبات ──
     '<div style="font-size:12px;font-weight:800;color:var(--amber);margin-bottom:10px;display:flex;align-items:center;gap:6px;">'
     +'📝 الواجبات المدرسية'
