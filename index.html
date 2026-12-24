@@ -1080,6 +1080,7 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
   <div style="display:flex;gap:10px;margin-bottom:1rem;">
     <button id="hw-mode-center" class="btn" onclick="hwSetMode('center')" style="flex:1;justify-content:center;font-size:14px;padding:12px;">🏫 سنتر</button>
     <button id="hw-mode-online" class="btn" onclick="hwSetMode('online')" style="flex:1;justify-content:center;font-size:14px;padding:12px;">🌐 أونلاين</button>
+    <button id="hw-mode-review" class="btn" onclick="hwSetMode('review')" style="flex:1;justify-content:center;font-size:14px;padding:12px;">🎯 المراجعة النهائية</button>
   </div>
 
   <!-- ── واجبات السنتر ── -->
@@ -1105,6 +1106,23 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
         </div></div>
       <div id="chw-history" style="padding:.7rem;max-height:420px;overflow-y:auto;"></div>
     </div>
+  </div>
+
+  <!-- ── المراجعة النهائية ── -->
+  <div id="hw-review-wrap" style="display:none;">
+    <div class="tc" style="margin-bottom:1rem;">
+      <div class="th"><div class="tt">🎯 فترة المراجعة النهائية</div></div>
+      <div style="padding:.8rem 1rem;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
+        <div class="fg" style="margin:0;flex:1 1 110px;min-width:0;"><label class="fl">من تاريخ</label><input type="date" class="fi" id="frv-from" onchange="_frvRender()"></div>
+        <div class="fg" style="margin:0;flex:1 1 110px;min-width:0;"><label class="fl">إلى تاريخ</label><input type="date" class="fi" id="frv-to" onchange="_frvRender()"></div>
+        <div class="fg" style="margin:0;flex:1 1 110px;min-width:0;"><label class="fl">الصف</label><select class="fs" id="frv-cls" onchange="_frvRender()"></select></div>
+        <div class="fg" style="margin:0;flex:1 1 110px;min-width:0;"><label class="fl">التلوين حسب</label><select class="fs" id="frv-color" onchange="_frvRender()"><option value="day">كل يوم بلون</option><option value="cls">كل صف دراسي بلون</option></select></div>
+        <button class="btn btn-primary" onclick="frvSave()" style="height:40px;">💾 حفظ الفترة</button>
+        <button class="btn btn-secondary" onclick="frvPauseOpen()" style="height:40px;white-space:nowrap;">➕ فترة توقف</button>
+        <button class="btn btn-secondary" onclick="frvExportMenu(this)" style="height:40px;white-space:nowrap;">📤 تصدير</button>
+      </div>
+    </div>
+    <div id="frv-list"></div>
   </div>
 
   <!-- ── واجبات أونلاين (رفع ملفات) ── -->
@@ -1257,7 +1275,17 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
           <input class="fi" id="geo-search" placeholder="🔍 بحث بالاسم أو الباركود..." style="width:200px;" oninput="renderGeoPays()">
           <select class="fs" style="width:130px" id="geo-grp-f" onchange="renderGeoPays()"><option value="">كل المجموعات</option></select>
           <input class="fi" type="month" id="geo-month-f" style="width:145px;" oninput="renderGeoPays()" title="الشهر">
-          <select class="fs" style="width:120px" id="geo-st-f" onchange="renderGeoPays()"><option value="">كل الحالات</option><option value="paid">مسدد</option><option value="partial">جزئي</option><option value="unpaid">غير مسدد</option></select>
+          <select class="fs" style="width:120px" id="geo-st-f" onchange="renderGeoPays()"><option value="">الحالة</option><option value="paid">مسدد</option><option value="unpaid">غير مسدد</option><option value="partial">جزئي</option><option value="curdebt">🕒 مديونيات حالية</option><option value="overdue">⚠️ مديونيات سابقة</option><option value="excluded">🚫 مديونيات المستبعدين</option></select>
+          <div id="geo-filter-stat" style="
+            display:none;align-items:center;gap:6px;padding:6px 12px;
+            background:rgba(79,124,255,.1);border:1px solid rgba(79,124,255,.3);
+            border-radius:var(--rs);font-size:12px;font-weight:700;color:var(--accent);
+            white-space:nowrap;"></div>
+          <div id="geo-remaining-stat" style="
+            display:none;align-items:center;gap:6px;padding:6px 12px;
+            background:rgba(245,166,35,.1);border:1px solid rgba(245,166,35,.3);
+            border-radius:var(--rs);font-size:12px;font-weight:700;color:var(--amber);
+            white-space:nowrap;"></div>
         </div>
       </div>
       <table><thead><tr><th>الطالب</th><th>المجموعة</th><th>الشهر</th><th>المسدد</th><th>المتبقي</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody id="geo-tbody"></tbody></table>
@@ -9908,6 +9936,8 @@ function _hwApplyMode(){
   const c=document.getElementById('hw-center-wrap'), o=document.getElementById('hw-online-wrap');
   if(!c||!o) return;
   c.style.display=_hwMode==='center'?'':'none';
+  const r=document.getElementById('hw-review-wrap'), br=document.getElementById('hw-mode-review');
+  if(r) r.style.display=_hwMode==='review'?'':'none';
   o.style.display=_hwMode==='online'?'':'none';
   const on='background:linear-gradient(135deg,var(--accent),var(--teal));color:#fff;border-color:transparent;';
   const off='background:var(--glass);color:var(--text2);border:1px solid var(--border);';
@@ -9915,7 +9945,418 @@ function _hwApplyMode(){
   const base='flex:1;justify-content:center;font-size:14px;padding:12px;';
   if(bc) bc.style.cssText=base+(_hwMode==='center'?on:off);
   if(bo) bo.style.cssText=base+(_hwMode==='online'?on:off);
+  if(br) br.style.cssText=base+(_hwMode==='review'?on:off);
   if(_hwMode==='center') _hwCenterInit();
+  if(_hwMode==='review') _frvInit();
+}
+// ── المراجعة النهائية: جدول المجموعات في مواعيدها خلال الفترة المحددة ──
+function _frvInit(){
+  const saved=(DB.settings&&DB.settings.finalReview)||{};
+  const f=document.getElementById('frv-from'), t=document.getElementById('frv-to'), cs=document.getElementById('frv-cls');
+  if(!f.value) f.value=saved.from||'';
+  if(!t.value) t.value=saved.to||'';
+  const v=cs.value;
+  cs.innerHTML='<option value="">كل الصفوف</option>'+DB.classes.map(c=>`<option value="${c.id}">${_honorEsc(c.name)}</option>`).join('');
+  cs.value=v;
+  _frvRender();
+}
+function frvSave(){
+  const from=document.getElementById('frv-from').value, to=document.getElementById('frv-to').value;
+  if(!from||!to){ toast('حدد تاريخ البداية والنهاية','e'); return; }
+  if(to<from){ toast('تاريخ النهاية قبل تاريخ البداية','e'); return; }
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  DB.settings.finalReview={...(DB.settings.finalReview||{}),from,to}; save(); toast('✅ تم حفظ فترة المراجعة النهائية');
+}
+function _frv12(t){
+  const m=_toMin(t); if(m===null) return '';
+  const h=Math.floor(m/60);
+  return (h%12||12)+':'+String(m%60).padStart(2,'0')+(h<12?' ص':' م');
+}
+function frvPauseOpen(idx){
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  const p=_frvPauses()[idx]||{}, set=p.groups||{};
+  document.getElementById('frv-ov')?.remove();
+  const names=['الأحد','الإثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+  const ci=g=>{ const i=DB.classes.findIndex(c=>c.id===g.classId); return i<0?999:i; };
+  let last=null;
+  const all=_frvPauses(), color=p.from?_frvColor(p,idx):(_FRV_FR.find(c=>!all.some((q,i)=>_frvColor(q,i)===c))||_FRV_FR[all.length%_FRV_FR.length]);
+  const rows=[...DB.groups].sort((a,b)=>ci(a)-ci(b)||_frvOrder(a)-_frvOrder(b)).map(g=>{
+    const x=set[g.id];
+    
+    const cls=(DB.classes.find(c=>c.id===g.classId)||{}).name||'';
+    const headRow=g.classId!==last?`<div style="font-weight:800;color:var(--teal);margin:12px 0 6px;">📚 ${_honorEsc(cls)} <label style="font-size:12px;font-weight:600;margin-inline-start:8px;cursor:pointer;"><input type="checkbox" onchange="frvClassToggle(this,'${g.classId}')"> الصف كله</label></div>`:''; last=g.classId;
+    const df=_grpResolvedFrom(g)||'', dt=_grpResolvedTo(g)||'', dn=[...(_grpDayNums(g.id)||[])].sort((a,b)=>(a+1)%7-(b+1)%7);
+    const hm=t=>{ const m=_toMin(t); return m===null||isNaN(m)?'':String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); };
+    const days=x?x.days:dn, vf=x?x.from:hm(df), vt=x?x.to:hm(dt);
+    const def=(dn.map(i=>names[i]).join(' و')||'بدون أيام')+(df?' — من '+_frv12(df)+(dt?' إلى '+_frv12(dt):''):' — بدون وقت');
+    return headRow+`<div class="frv-g" data-g="${g.id}" data-c="${g.classId}" style="border:1px solid var(--border);border-radius:10px;padding:8px;margin-bottom:8px;">
+      <label style="display:flex;gap:8px;font-weight:700;cursor:pointer;"><input type="checkbox" class="frv-on" ${x?'checked':''} onchange="this.closest('.frv-g').querySelector('.frv-d').style.display=this.checked?'':'none'">${_honorEsc(g.name)}</label>
+      <div style="font-size:12px;color:var(--text2);margin-top:4px;">🕒 الميعاد الأصلي: ${def}</div>
+      <div class="frv-d" style="display:${x?'':'none'};margin-top:8px;">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px;">${[6,0,1,2,3,4,5].map(i=>[names[i],i]).map(([n,i])=>`<label><input type="checkbox" class="frv-day" value="${i}" ${days.includes(i)?'checked':''}> ${n}</label>`).join('')}</div>
+        <div style="display:flex;gap:8px;align-items:center;">من <input type="time" class="fi frv-tf" value="${vf}"> إلى <input type="time" class="fi frv-tt" value="${vt}"></div>
+        <button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px;" data-d="${dn.join(',')}" data-f="${hm(df)}" data-t="${hm(dt)}" onclick="frvUseDefault(this)">↧ استخدم الميعاد الأصلي للمراجعة</button>
+        <button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="frvNoReview(this)">⏸️ توقف بدون مراجعة</button>
+      </div></div>`;
+  }).join('');
+  const ov=document.createElement('div'); ov.id='frv-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.innerHTML=`<div style="background:var(--bg2,#161a2e);border:1px solid var(--border);border-radius:14px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:1.1rem;">
+    <div style="font-weight:800;font-size:15px;margin-bottom:10px;">⏸️ فترة التوقف ومواعيد المراجعة الخاصة</div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">من <input type="date" class="fi" id="frv-pf" value="${p.from||''}"> إلى <input type="date" class="fi" id="frv-pt" value="${p.to||''}"></div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:10px;">علّم على المجموعات التي يتوقف ميعادها الأصلي، ولن تظهر خلال فترة التوقف إلا إذا حددت لها أيام ووقت مراجعة.</div>
+    <label style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">🎨 لون الفترة <input type="color" id="frv-pc" value="${color}"></label>
+    ${rows||'<div class="empty">لا توجد مجموعات</div>'}
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px;">
+      ${p.from?`<button class="btn btn-secondary btn-sm" onclick="frvPauseClear(${idx})">🗑️ حذف هذه الفترة</button>`:''}
+      <button class="btn btn-secondary btn-sm" onclick="document.getElementById('frv-ov').remove()">إغلاق</button>
+      <button class="btn btn-primary btn-sm" onclick="frvPauseSave(${p.from?idx:-1})">💾 حفظ</button></div></div>`;
+  document.body.appendChild(ov);
+}
+function frvPauseSave(idx){
+  const from=document.getElementById('frv-pf').value, to=document.getElementById('frv-pt').value;
+  const a=document.getElementById('frv-from').value, b=document.getElementById('frv-to').value;
+  if(!a||!b||b<a){ toast('حدد فترة المراجعة النهائية أولاً','e'); return; }
+  if(!from||!to||to<from){ toast('حدد بداية ونهاية فترة التوقف بشكل صحيح','e'); return; }
+  if(from<a||to>b){ toast('فترة التوقف يجب أن تكون داخل فترة المراجعة','e'); return; }
+  const groups={}; let bad='';
+  document.querySelectorAll('#frv-ov .frv-g').forEach(el=>{
+    if(!el.querySelector('.frv-on').checked) return;
+    const days=[...el.querySelectorAll('.frv-day:checked')].map(i=>+i.value);
+    const tf=el.querySelector('.frv-tf').value, tt=el.querySelector('.frv-tt').value;
+    if(days.length&&(!tf||!tt||tt<=tf)) bad=grp(el.dataset.g)?.name||'';
+    if(!days.length&&(tf||tt)) bad=grp(el.dataset.g)?.name||'';
+    groups[el.dataset.g]={days,from:tf,to:tt};
+  });
+  if(bad){ toast('راجع وقت المجموعة: '+bad,'e'); return; }
+  if(!Object.keys(groups).length){ toast('اختر مجموعة واحدة على الأقل','e'); return; }
+  const list=_frvPauses();
+  const clash=list.filter((q,i)=>i!==idx&&from<=q.to&&to>=q.from).flatMap(q=>Object.keys(q.groups)).find(id=>groups[id]&&grp(id));
+  if(clash){ toast('المجموعة "'+grp(clash).name+'" موجودة في فترة توقف أخرى بنفس التواريخ','e'); return; }
+  const item={v:2,from,to,groups,color:document.getElementById('frv-pc').value};
+  if(idx>=0) list[idx]=item; else list.push(item);
+  DB.settings.finalReview={...(DB.settings.finalReview||{}),from:a,to:b}; _frvStore(list);
+  document.getElementById('frv-ov').remove(); toast('✅ تم حفظ فترة التوقف'); _frvRender();
+}
+function frvPauseClear(idx){
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  if(!confirm('حذف فترة التوقف هذه ومواعيدها الخاصة؟')) return;
+  const list=_frvPauses(); list.splice(idx,1); _frvStore(list);
+  document.getElementById('frv-ov')?.remove(); _frvRender();
+}
+function frvClassToggle(el,cid){
+  document.querySelectorAll('#frv-ov .frv-g').forEach(g=>{
+    if(g.dataset.c!==cid) return;
+    const c=g.querySelector('.frv-on'); c.checked=el.checked; c.onchange();
+  });
+}
+function frvUseDefault(b){
+  const box=b.closest('.frv-d'), days=b.dataset.d.split(',');
+  box.querySelectorAll('.frv-day').forEach(c=>c.checked=days.includes(c.value));
+  box.querySelector('.frv-tf').value=b.dataset.f; box.querySelector('.frv-tt').value=b.dataset.t;
+}
+function frvNoReview(b){
+  const box=b.closest('.frv-d');
+  box.querySelectorAll('.frv-day').forEach(c=>c.checked=false);
+  box.querySelector('.frv-tf').value=''; box.querySelector('.frv-tt').value='';
+}
+function _frvColor(p,i){ return /^#[0-9a-f]{6}$/i.test(p.color)?p.color:_FRV_FR[i%_FRV_FR.length]; }
+// لو الحصة واقعة في فترة توقف مجموعتها فهي حصة مراجعة نهائية
+function _frvMark(e,day,pauses){
+  const i=pauses.findIndex(p=>day>=p.from&&day<=p.to&&p.groups[e.g.id]);
+  e.special=i>=0; e.pc=i>=0?_frvColor(pauses[i],i):''; return e;
+}
+function _frvInk(hex){
+  const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+  return r*.299+g*.587+b*.114>140?'#111':'#fff';
+}
+function _frvOrder(g){ return _toMin(_grpResolvedFrom(g))??9999; }
+// فترات التوقف المحفوظة قبل هذا التحديث كانت تنسخ الميعاد الأصلي تلقائياً، فتُعتبر بدون ميعاد مراجعة
+const _FRV_FR=['#f5a623','#e84393','#00cec9','#a29bfe','#ff6b6b','#badc58'];
+function _frvPauses(){
+  const fr=DB.settings.finalReview||{};
+  return (fr.pauses||(fr.pause?[fr.pause]:[])).map(_frvNorm);
+}
+function _frvNorm(p){
+  if(p.v===2) return p;
+  const groups={};
+  Object.entries(p.groups||{}).forEach(([id,x])=>{
+    const g=DB.groups.find(q=>q.id===id);
+    const same=g&&x.from===_grpResolvedFrom(g)&&x.to===_grpResolvedTo(g)&&[...x.days].sort().join()===[...(_grpDayNums(id)||[])].sort().join();
+    groups[id]=same?{days:[],from:'',to:''}:x;
+  });
+  return {...p,v:2,groups};
+}
+function _frvStore(list){
+  list.sort((a,b)=>a.from.localeCompare(b.from));
+  DB.settings.finalReview.pauses=list; delete DB.settings.finalReview.pause; save();
+}
+// الصفوف المتوقفة في فترة: الصف كاملاً أو عدد المجموعات المتوقفة منه
+function _frvStopped(p){
+  return DB.classes.map(c=>{
+    const all=DB.groups.filter(g=>g.classId===c.id), n=all.filter(g=>p.groups[g.id]).length;
+    return n?_honorEsc(c.name)+(n<all.length?` (${n} من ${all.length} مجموعات)`:''):'';
+  }).filter(Boolean).join('، ');
+}
+let _frvPicked=null;
+function _frvMove(k,date,from,to){
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  const fr=DB.settings.finalReview||(DB.settings.finalReview={from:document.getElementById('frv-from').value,to:document.getElementById('frv-to').value});
+  (fr.moves||(fr.moves={}))[k]={date,from,to};
+  _frvPicked=null; save();
+  const wrap=document.getElementById('frv-wrap'), top=wrap?.scrollTop, left=wrap?.scrollLeft;
+  _frvRender();
+  const w=document.getElementById('frv-wrap'); if(w){ w.scrollTop=top; w.scrollLeft=left; }
+}
+function _frvDelete(k){
+  document.getElementById('frv-menu')?.remove();
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  const [id,rest]=k.split('|'), [day,copy]=rest.split('#');
+  if(!confirm('حذف "'+(grp(id)?.name||'')+'" من حصة '+day+'؟')) return;
+  const fr=DB.settings.finalReview||(DB.settings.finalReview={from:document.getElementById('frv-from').value,to:document.getElementById('frv-to').value});
+  if(copy){ fr.added=(fr.added||[]).filter(c=>c.id!==copy); if(fr.moves) delete fr.moves[k]; }
+  else (fr.removed||(fr.removed={}))[k]=1; _frvPicked=null; save(); _frvKeepScroll();
+}
+function frvRestore(){
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  if(!confirm('استرجاع كل الحصص المحذوفة؟')) return;
+  delete DB.settings.finalReview.removed; save(); _frvKeepScroll();
+}
+function _frvKeepScroll(){
+  const w=document.getElementById('frv-wrap'), top=w?.scrollTop, left=w?.scrollLeft;
+  _frvRender();
+  const n=document.getElementById('frv-wrap'); if(n){ n.scrollTop=top; n.scrollLeft=left; }
+}
+let _frvClip=null;
+function _frvMenu(x,y,k,cell){
+  document.getElementById('frv-menu')?.remove();
+  const m=document.createElement('div'); m.id='frv-menu';
+  m.style.cssText='position:fixed;z-index:10000;display:flex;flex-direction:column;gap:4px;padding:6px;min-width:130px;border:1px solid var(--border);border-radius:10px;background:var(--bg2,#161a2e);box-shadow:0 6px 20px rgba(0,0,0,.5);';
+  const add=(text,on,fn)=>{
+    const b=document.createElement('button'); b.type='button'; b.className='btn btn-secondary btn-sm';
+    b.textContent=text; b.disabled=!on; if(!on) b.style.opacity='.45';
+    b.onclick=()=>{ m.remove(); fn(); }; m.appendChild(b);
+  };
+  add('📋 نسخ',!!k,()=>{ _frvClip=k.split('|')[0]; toast('📋 تم نسخ '+(grp(_frvClip)?.name||'')); });
+  add('📥 لصق',!!_frvClip,()=>_frvPaste(cell));
+  add('🗑️ حذف',!!k,()=>_frvDelete(k));
+  document.body.appendChild(m);
+  m.style.left=Math.max(0,Math.min(x,innerWidth-m.offsetWidth-8))+'px';
+  m.style.top=Math.max(0,Math.min(y,innerHeight-m.offsetHeight-8))+'px';
+}
+function _frvPaste(cell){
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  if(!_frvClip||!grp(_frvClip)) return;
+  if([...cell.querySelectorAll('.frv-chip')].some(c=>c.dataset.k.split('|')[0]===_frvClip)){ toast('المجموعة موجودة بالفعل في هذه الخانة','e'); return; }
+  const fr=DB.settings.finalReview||(DB.settings.finalReview={from:document.getElementById('frv-from').value,to:document.getElementById('frv-to').value});
+  (fr.added||(fr.added=[])).push({id:Date.now().toString(36),g:_frvClip,date:cell.dataset.date,from:cell.dataset.f,to:cell.dataset.t});
+  _frvPicked=null; save(); _frvKeepScroll(); toast('✅ تم اللصق');
+}
+document.addEventListener('pointerdown',ev=>{ if(!ev.target.closest?.('#frv-menu')) document.getElementById('frv-menu')?.remove(); });
+document.addEventListener('scroll',()=>document.getElementById('frv-menu')?.remove(),true);
+document.addEventListener('keydown',ev=>{
+  if(ev.key==='Escape') document.getElementById('frv-menu')?.remove();
+  if(ev.key!=='Delete'||!_frvPicked||document.getElementById('frv-ov')) return;
+  if(ev.target.closest?.('input,textarea,select,[contenteditable]')) return;
+  if(!document.getElementById('frv-list')?.offsetParent) return;
+  ev.preventDefault(); _frvDelete(_frvPicked);
+});
+function frvExportMenu(btn){
+  document.getElementById('frv-menu')?.remove();
+  if(!document.querySelector('#frv-list table')){ toast('لا يوجد جدول للتصدير، حدد فترة المراجعة أولاً','e'); return; }
+  const m=document.createElement('div'), r=btn.getBoundingClientRect(); m.id='frv-menu';
+  m.style.cssText='position:fixed;z-index:10000;display:flex;flex-direction:column;gap:4px;padding:6px;min-width:140px;border:1px solid var(--border);border-radius:10px;background:var(--bg2,#161a2e);';
+  [['📄 PDF',_frvPdf],['📊 Excel',_frvExcel]].forEach(([t,fn])=>{
+    const b=document.createElement('button'); b.type='button'; b.className='btn btn-secondary btn-sm'; b.textContent=t;
+    b.onclick=()=>{ m.remove(); fn(); }; m.appendChild(b);
+  });
+  document.body.appendChild(m);
+  m.style.left=Math.max(0,Math.min(r.left,innerWidth-m.offsetWidth-8))+'px';
+  m.style.top=Math.max(0,Math.min(r.bottom+4,innerHeight-m.offsetHeight-8))+'px';
+}
+function _frvRows(){
+  const clean=t=>t.replace(/[✋🎯⏸️]/gu,'').trim();
+  return [...document.querySelectorAll('#frv-list table tr')].map(tr=>[...tr.cells].map(c=>{
+    const chips=[...c.querySelectorAll('.frv-chip')];
+    let text;
+    if(chips.length) text=chips.map(x=>clean(x.textContent)).join('\n');
+    else { const d=c.cloneNode(true); d.querySelectorAll('br').forEach(b=>b.replaceWith('\n')); text=clean(d.textContent); }
+    return {text,span:c.colSpan,head:c.tagName==='TH',bg:chips[0]?.style.background||''};
+  }));
+}
+function _frvTable(){
+  const e=t=>_honorEsc(t).replace(/\n/g,'<br>');
+  return '<table dir="rtl">'+_frvRows().map(r=>'<tr>'+r.map(c=>{
+    const tag=c.head?'th':'td';
+    return `<${tag} colspan="${c.span}" style="border:1px solid #777;padding:4px;text-align:center;vertical-align:middle;${c.span>1?'background:#ffe9c2;font-weight:bold;':''}">${e(c.text)}</${tag}>`;
+  }).join('')+'</tr>').join('')+'</table>';
+}
+function _frvTitle(){ return 'جدول المراجعة النهائية من '+document.getElementById('frv-from').value+' إلى '+document.getElementById('frv-to').value; }
+function _frvPdf(){
+  const w=window.open('','_blank');
+  if(!w){ toast('اسمح بالنوافذ المنبثقة ثم حاول مرة أخرى','e'); return; }
+  const list=document.getElementById('frv-list'), c=list.cloneNode(true);
+  c.querySelectorAll('button').forEach(x=>x.remove());
+  c.querySelectorAll('#frv-wrap').forEach(x=>{ x.style.maxHeight='none'; x.style.overflow='visible'; });
+  c.querySelectorAll('thead,th').forEach(x=>x.style.position='static');
+  const width=Math.max(list.offsetWidth,document.querySelector('#frv-wrap table')?.scrollWidth||0);
+  const attrs=el=>[...el.attributes].map(a=>a.name+'="'+_honorEsc(a.value)+'"').join(' ');
+  const css=[...document.querySelectorAll('style,link[rel="stylesheet"]')].map(x=>x.outerHTML).join('');
+  const bg=getComputedStyle(document.body).backgroundColor, fg=getComputedStyle(document.body).color;
+  w.document.write(`<!DOCTYPE html><html ${attrs(document.documentElement)}><head><meta charset="utf-8"><title>${_frvTitle()}</title>${css}<style>@page{size:A4 landscape;margin:6mm}*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}html,body{background:${bg}!important;color:${fg};height:auto!important;overflow:visible!important;display:block!important;margin:0;padding:0}#frv-list{width:${width}px;zoom:${Math.min(1,1060/width)}}tr{break-inside:avoid}</style></head><body class="${_honorEsc(document.body.className)}" dir="rtl"><div id="frv-list">${c.innerHTML}</div></body></html>`);
+  w.document.close(); w.focus(); setTimeout(()=>w.print(),1200);
+}
+// دمج ألوان الشاشة (بما فيها الشفافة) إلى لون ARGB لإكسل
+function _frvMix(css,base){
+  const n=(css.match(/[\d.]+/g)||[]).map(Number);
+  if(n.length<3) return base;
+  const a=n.length>3?n[3]:1;
+  return base.map((v,i)=>Math.round(n[i]*a+v*(1-a)));
+}
+function _frvArgb(c){ return 'FF'+c.map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase(); }
+async function _frvExcel(){
+  if(typeof ExcelJS==='undefined'){
+    try{ await new Promise((ok,no)=>{ const t=document.createElement('script'); t.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; t.onload=ok; t.onerror=no; document.head.appendChild(t); }); }
+    catch(e){ toast('تعذر تحميل مكتبة Excel، تأكد من الاتصال بالإنترنت','e'); return; }
+  }
+  const css=el=>getComputedStyle(el), page=_frvMix(css(document.body).backgroundColor,[13,15,26]);
+  const text=_frvMix(css(document.body).color,[0,0,0]);
+  const clean=t=>t.replace(/[✋🎯⏸️]/gu,'').trim();
+  const wb=new ExcelJS.Workbook(), ws=wb.addWorksheet('المراجعة',{views:[{rightToLeft:true}],pageSetup:{orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0}});
+  const rows=[...document.querySelectorAll('#frv-list table tr')], cols=rows[0].cells.length;
+  ws.columns=Array.from({length:cols},(_,i)=>({width:i?26:18}));
+  const put=(r,col,value,bg,fg,border)=>{
+    const c=ws.getCell(r,col), line=border||{style:'thin',color:{argb:'FF555A70'}};
+    c.value=value;
+    c.fill={type:'pattern',pattern:'solid',fgColor:{argb:_frvArgb(bg)}};
+    c.font={bold:true,color:{argb:_frvArgb(fg)}};
+    c.alignment={horizontal:'center',vertical:'middle',wrapText:true,readingOrder:'rtl'};
+    c.border={top:line,bottom:line,left:line,right:line};
+  };
+  ws.mergeCells(1,1,1,cols); put(1,1,_frvTitle(),page,text); ws.getRow(1).height=28;
+  let r=2;
+  rows.forEach(tr=>{
+    const cells=[...tr.cells];
+    if(cells[0].colSpan>1){
+      const td=cells[0], col=_frvMix(css(td).borderTopColor,page);
+      const d=td.cloneNode(true); d.querySelectorAll('br').forEach(x=>x.replaceWith('\n'));
+      ws.mergeCells(r,1,r,cols); put(r,1,clean(d.textContent),page,col,{style:'thick',color:{argb:_frvArgb(col)}});
+      ws.getRow(r).height=36; r++; return;
+    }
+    const chips=cells.map(c=>[...c.querySelectorAll('.frv-chip')]), n=Math.max(1,...chips.map(x=>x.length));
+    cells.forEach((td,i)=>{
+      const bg=_frvMix(css(td).backgroundColor,page), fg=_frvMix(css(td).color,text);
+      if(!chips[i].length){
+        const d=td.cloneNode(true); d.querySelectorAll('br').forEach(x=>x.replaceWith('\n'));
+        put(r,i+1,clean(d.textContent),bg,fg);
+      } else for(let k=0;k<n;k++){
+        const ch=chips[i][k];
+        if(!ch){ put(r+k,i+1,'',bg,fg); continue; }
+        const st=css(ch), dashed=st.borderTopStyle==='dashed';
+        put(r+k,i+1,clean(ch.textContent),_frvMix(st.backgroundColor,bg),_frvMix(st.color,text),dashed?{style:'mediumDashed',color:{argb:_frvArgb(_frvMix(st.borderTopColor,bg))}}:null);
+      }
+      if(!chips[i].length||n===1){ if(n>1) ws.mergeCells(r,i+1,r+n-1,i+1); }
+    });
+    for(let k=0;k<n;k++) ws.getRow(r+k).height=n>1?(chips.some(x=>x[k]&&x[k].style.borderTopStyle==='dashed')?54:36):(chips.some(x=>x[0]&&x[0].style.borderTopStyle==='dashed')?60:48);
+    r+=n;
+  });
+  const url=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()]));
+  const a=document.createElement('a'); a.href=url; a.download=_frvTitle()+'.xlsx';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function frvResetMoves(){
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  if(!confirm('إلغاء كل التعديلات اليدوية وإرجاع المجموعات لمواعيدها؟')) return;
+  delete DB.settings.finalReview.moves; _frvPicked=null; save(); _frvRender();
+}
+function _frvRender(){
+  const box=document.getElementById('frv-list'); if(!box) return;
+  const from=document.getElementById('frv-from').value, to=document.getElementById('frv-to').value;
+  const msg=x=>{ box.innerHTML=`<div class="empty">${x}</div>`; };
+  if(!from||!to) return msg('حدد أول وآخر يوم في المراجعة لعرض مواعيد المجموعات');
+  if(to<from) return msg('تاريخ النهاية قبل تاريخ البداية');
+  const date=s=>{ const [y,m,d]=s.split('-').map(Number); return new Date(y,m-1,d); };
+  const iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+  const end=date(to), d=date(from);
+  if((end-d)/864e5>120) return msg('الفترة أطول من 120 يوم، اختر فترة أقصر');
+  const cid=document.getElementById('frv-cls').value;
+  const groups=DB.groups.filter(g=>!cid||g.classId===cid).sort((a,b)=>_frvOrder(a)-_frvOrder(b));
+  const byCls=document.getElementById('frv-color').value==='cls';
+  const color=(i,a)=>`hsla(${Math.round(i*137.5+200)%360},70%,50%,${a})`;
+  const pauses=_frvPauses(), moves=DB.settings.finalReview?.moves||{};
+  const used=new Map(), byDay=new Map(); let total=0;
+  for(;d<=end;d.setDate(d.getDate()+1)) byDay.set(iso(d),[]);
+  byDay.forEach((_,day)=>{
+    const wd=date(day).getDay();
+    groups.forEach(g=>{
+      const pi=pauses.findIndex(p=>day>=p.from&&day<=p.to&&p.groups[g.id]), x=pauses[pi]?.groups[g.id];
+      if(x?!x.days.includes(wd):!_grpDayNums(g.id)?.has(wd)) return;
+      let e={g,k:g.id+'|'+day,from:x?x.from:_grpResolvedFrom(g),to:x?x.to:_grpResolvedTo(g),special:!!x,pc:x?_frvColor(pauses[pi],pi):''}, at=day;
+      // عمود الميعاد الأصلي يظل ظاهراً حتى يمكن إرجاع المجموعة إليه
+      used.set(e.from+'|'+e.to,e);
+      if(DB.settings.finalReview?.removed?.[e.k]) return;
+      const m=moves[e.k];
+      if(m&&byDay.has(m.date)){ e={...e,from:m.from,to:m.to,moved:true}; at=m.date; used.set(e.from+'|'+e.to,e); }
+      e.key=e.from+'|'+e.to; byDay.get(at).push(_frvMark(e,at,pauses)); total++;
+    });
+  });
+  (DB.settings.finalReview?.added||[]).forEach(c=>{
+    const g=groups.find(q=>q.id===c.g); if(!g||!byDay.has(c.date)) return;
+    let e={g,k:g.id+'|'+c.date+'#'+c.id,from:c.from,to:c.to,special:false,pc:''}, at=c.date;
+    used.set(e.from+'|'+e.to,e);
+    const m=moves[e.k];
+    if(m&&byDay.has(m.date)){ e={...e,from:m.from,to:m.to,moved:true}; at=m.date; used.set(e.from+'|'+e.to,e); }
+    e.key=e.from+'|'+e.to; byDay.get(at).push(_frvMark(e,at,pauses)); total++;
+  });
+  const slots=[...used].sort((a,b)=>(_toMin(a[1].from)??9999)-(_toMin(b[1].from)??9999)||(_toMin(a[1].to)??9999)-(_toMin(b[1].to)??9999));
+  const cell='border:1px solid var(--border);padding:8px;text-align:center;vertical-align:middle;';
+  const stick=cell+'position:sticky;right:0;z-index:1;background:var(--bg2,#161a2e);white-space:nowrap;';
+  const head=slots.map(([,g])=>{
+    const a=_frv12(g.from), b=_frv12(g.to);
+    return `<th style="${cell}min-width:130px;color:var(--teal);white-space:nowrap;">${a?'من '+a+(b?'<br>إلى '+b:''):'بدون موعد'}</th>`;
+  }).join('');
+  const rows=[...byDay].map(([day,list],i)=>{
+    const rowBg=byCls?'':`background:${color(i,.22)};`;
+    const keys=[...byDay.keys()], prev=keys[i-1], next=keys[i+1];
+    const act=pauses.map((p,n)=>({p,n,fc:_frvColor(p,n)})).filter(o=>day>=o.p.from&&day<=o.p.to);
+    const edge=side=>act.length?`border-${side}:4px solid ${act[0].fc};`:'';
+    const ending=act.find(o=>!(next&&next<=o.p.to));
+    const bottom=ending?`border-bottom:4px solid ${ending.fc};`:'';
+    const banner=act.filter(o=>!(prev>=o.p.from)).map(({p,n,fc})=>`<tr><td colspan="${slots.length+1}" style="border:4px solid ${fc};padding:10px;font-weight:800;text-align:right;"><span style="color:${fc};">⏸️ فترة التوقف ${n+1}: من ${p.from} إلى ${p.to}</span><br>الصفوف المتوقفة: ${_frvStopped(p)}</td></tr>`).join('');
+    const tags=act.map(o=>`<br><small style="color:${o.fc};font-weight:800;">⏸️ توقف ${o.n+1}</small>`).join('');
+    const tds=slots.map(([k,sl],si)=>`<td class="frv-cell" data-date="${day}" data-f="${sl.from}" data-t="${sl.to}" style="${cell}${rowBg}${bottom}${si===slots.length-1?edge('left'):''}">`+list.filter(e=>e.key===k).map(e=>{
+      const ci=DB.classes.findIndex(c=>c.id===e.g.classId);
+      return `<div class="frv-chip" draggable="true" data-k="${e.k}" style="cursor:grab;font-weight:700;padding:4px;border-radius:6px;margin:2px 0;${byCls?'background:'+color(ci,.3)+';':''}${e.special?'border:3px dashed '+e.pc+';box-shadow:0 0 10px '+e.pc+';':''}${_frvPicked===e.k?'outline:3px solid var(--teal);':''}">${e.special?'<span style="display:block;background:'+e.pc+';color:'+_frvInk(e.pc)+';border-radius:4px;padding:1px 4px;margin-bottom:3px;font-size:11px;font-weight:800;">🎯 مراجعة نهائية</span>\n':''}${e.moved?'✋ ':''}${_honorEsc(e.g.name)}</div>`;
+    }).join('')+'</td>').join('');
+    const dt=date(day);
+    return banner+`<tr><th style="${stick}box-shadow:inset -6px 0 0 ${byCls?'var(--border)':color(i,1)};${edge('right')}${bottom}">${dt.toLocaleDateString('ar-EG',{weekday:'long'})}<br><small>${dt.toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'})}</small>${tags}</th>${tds}</tr>`;
+  }).join('');
+  const legend=byCls?'<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:.8rem;">'+DB.classes.map((c,i)=>(!cid||c.id===cid)?`<span style="padding:4px 10px;border-radius:6px;background:${color(i,.3)};">${_honorEsc(c.name)}</span>`:'').join('')+'</div>':'';
+  const noDays=groups.filter(g=>!_grpDayNums(g.id)).map(g=>_honorEsc(g.name));
+  const warn=noDays.length?`<div style="margin-bottom:.8rem;color:#f5a623;">⚠️ مجموعات بدون أيام محددة: ${noDays.join('، ')}</div>`:'';
+  const note=pauses.map((p,n)=>{ const fc=_frvColor(p,n);
+    return `<div style="border:3px solid ${fc};border-radius:10px;padding:8px 12px;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><div style="flex:1;"><b style="color:${fc};">⏸️ فترة التوقف ${n+1}: من ${p.from} إلى ${p.to}</b><br>الصفوف المتوقفة: ${_frvStopped(p)}</div><button class="btn btn-secondary btn-sm" onclick="frvPauseOpen(${n})">✏️ تعديل</button><button class="btn btn-secondary btn-sm" onclick="frvPauseClear(${n})">🗑️ حذف</button></div>`; }).join('');
+  const reset=Object.keys(moves).length?' <button class="btn btn-secondary btn-sm" onclick="frvResetMoves()">↩️ إلغاء التعديلات اليدوية</button>':'';
+  const nRev=[...byDay.values()].flat().filter(e=>e.special).length;
+  const nDel=Object.keys(DB.settings.finalReview?.removed||{}).length;
+  const restore=nDel?` <button class="btn btn-secondary btn-sm" onclick="frvRestore()">♻️ استرجاع المحذوف (${nDel})</button>`:'';
+  box.innerHTML=warn+(slots.length?`<div style="margin-bottom:.8rem;font-weight:700;">إجمالي الحصص خلال الفترة: ${total}${nRev?' — منها 🎯 '+nRev+' مراجعة نهائية':''}${reset}${restore}</div>${note}<div style="margin-bottom:.8rem;font-size:12px;color:var(--text2);">لنقل مجموعة: اسحبها إلى خانة أخرى، أو اضغط عليها ثم اضغط على الخانة المطلوبة. للحذف: حددها واضغط Delete، أو كليك يمين للنسخ واللصق والحذف.</div>${legend}<div id="frv-wrap" class="tc" style="overflow:auto;max-height:70vh;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead style="position:sticky;top:0;z-index:2;background:var(--bg2,#161a2e);"><tr><th style="${stick}">اليوم / الوقت</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`:note+'<div class="empty">لا توجد مجموعات لها مواعيد في هذه الفترة</div>');
+  const drop=(ev,k)=>{ const c=ev.target.closest('.frv-cell'); if(c&&k) _frvMove(k,c.dataset.date,c.dataset.f,c.dataset.t); };
+  box.ondragstart=ev=>{ const c=ev.target.closest?.('.frv-chip'); if(c) ev.dataTransfer.setData('text/plain',c.dataset.k); };
+  box.ondragover=ev=>{ if(ev.target.closest?.('.frv-cell')) ev.preventDefault(); };
+  box.ondrop=ev=>{ ev.preventDefault(); const k=ev.dataTransfer.getData('text/plain'); if(k.includes('|')) drop(ev,k); };
+  box.oncontextmenu=ev=>{
+    const chip=ev.target.closest('.frv-chip'), c=ev.target.closest('.frv-cell');
+    if(!c) return;
+    ev.preventDefault(); _frvMenu(ev.clientX,ev.clientY,chip?.dataset.k,c);
+  };
+  box.onclick=ev=>{
+    const chip=ev.target.closest('.frv-chip');
+    if(chip&&(!_frvPicked||_frvPicked===chip.dataset.k)){
+      _frvPicked=_frvPicked?null:chip.dataset.k;
+      box.querySelectorAll('.frv-chip').forEach(x=>x.style.outline=x.dataset.k===_frvPicked?'3px solid var(--teal)':'');
+    } else if(_frvPicked) drop(ev,_frvPicked);
+  };
 }
 function hwFilterGroups(){
   const cid=document.getElementById('chw-cls')?.value||'';
@@ -11938,9 +12379,14 @@ function _isThirdSecStu(s){
 // المشترك = طالب لديه دفعة جيولوجيا واحدة على الأقل؛ يبدأ الاستحقاق من أول شهر مسجّل له،
 // ثم يُستحق شهرياً مع بداية كل شهر جديد حتى يُسدَّد.
 function _geoMonthOf(g){ return g.month||String(g.date||'').slice(0,7); }
+const GEO_BILLING_START='2026-11'; // أول شهر تُحسب فيه مستحقات الجيولوجيا
 function _geoStartMonth(sid){
-  const ms=(DB.geoPayments||[]).filter(g=>g.studentId===sid).map(_geoMonthOf).filter(Boolean).sort();
-  return ms[0]||null;
+  const ms=(DB.geoPayments||[]).filter(g=>g.studentId===sid).map(_geoMonthOf).filter(Boolean);
+  const f=(typeof _geoFriFirstMonth==='function'&&_isThirdSecStu(stu(sid)))?_geoFriFirstMonth(sid):null;
+  if(f) ms.push(f);
+  ms.sort();
+  // لا يُحتسب أي استحقاق للجيولوجيا قبل شهر البداية GEO_BILLING_START
+  return ms[0]?(ms[0]<GEO_BILLING_START?GEO_BILLING_START:ms[0]):null;
 }
 function _geoSumAmt(arr){ return arr.reduce((a,p)=>a+(+p.amount||0),0); }
 function _geoMonthInfo(sid,m){
@@ -11970,18 +12416,24 @@ function _geoMonthsRange(sid){
 // "يحضر الجمعة" = له سجل حضور (حاضر/متأخر/استثنائي) في أي يوم جمعة. وأي طالب لديه دفعات جيولوجيا مسجّلة سابقاً يبقى مؤهلاً.
 function _geoFridaySet(){
   if(_cache.geoFri) return _cache.geoFri;
-  const set=new Set();
+  const set=new Set(); const first={};
   Object.keys(DB.attendance||{}).forEach(d=>{
     const p=d.split('-'); if(p.length!==3) return;
     if(new Date(+p[0],+p[1]-1,+p[2]).getDay()!==5) return;
     const day=DB.attendance[d]||{};
     Object.keys(day).forEach(sid=>{
       if(sid.endsWith('_time')) return;
-      const v=day[sid]; if(v==='present'||v==='late'||v==='exceptional') set.add(sid);
+      const v=day[sid]; if(v==='present'||v==='late'||v==='exceptional'){
+        set.add(sid);
+        const mo=d.slice(0,7); if(!first[sid]||mo<first[sid]) first[sid]=mo;
+      }
     });
   });
+  _cache.geoFriFirst=first;
   return (_cache.geoFri=set);
 }
+// أول شهر حضر فيه الطالب يوم جمعة (يبدأ منه استحقاق الجيولوجيا حتى لو لم يدفع أي دفعة)
+function _geoFriFirstMonth(sid){ _geoFridaySet(); return (_cache.geoFriFirst||{})[sid]||null; }
 function _geoEligible(sid){
   const s=stu(sid); if(!s||!_isThirdSecStu(s)) return false;
   return _geoFridaySet().has(sid) || (DB.geoPayments||[]).some(g=>g.studentId===sid);
@@ -12184,43 +12636,112 @@ function _geoPaysSectionHtml(sid){
     </div>`;
 }
 
-// ── تبويب الجيولوجيا في صفحة المدفوعات: حالة كل مشترك في شهر معيّن + سداد سريع ──
+// ── تبويب الجيولوجيا في صفحة المدفوعات: نفس خيارات الحالة في سجل المدفوعات + مديونيات كل الشهور ──
+// المستبعد: يُحتسب عليه بقدر أيام الجمعة التي حضرها فقط (الشهر = 4 حصص)
+const GEO_SESSIONS_PER_MONTH = 4;
+function _geoExclMonthInfo(sid,m){
+  const s=stu(sid); const fee=_geoFeeForStudent(s);
+  let attended=0;
+  Object.keys(DB.attendance||{}).forEach(d=>{
+    if(d.slice(0,7)!==m) return;
+    const [y,mo,dd]=d.split('-').map(Number);
+    if(new Date(y,mo-1,dd).getDay()!==5) return;
+    const v=DB.attendance[d][sid];
+    if(v==='present'||v==='late'||v==='exceptional'||v==='excused') attended++;
+  });
+  attended=Math.min(attended,GEO_SESSIONS_PER_MONTH);
+  const i=_geoMonthInfo(sid,m), due=Math.round(fee*attended/GEO_SESSIONS_PER_MONTH);
+  const remaining=i.state==='paid'?0:Math.max(0,due-i.paid);
+  return {remaining,partial:i.partial&&remaining>0,paid:i.paid,fee:due,attended};
+}
+// كل الشهور التي عليها متبقي منذ بداية الاشتراك وحتى الشهر الحالي
+function _geoDebts(sid){
+  const ex=isStuFinExcluded(sid);
+  return _geoMonthsRange(sid).map(m=>({m,i:ex?_geoExclMonthInfo(sid,m):_geoMonthInfo(sid,m)})).filter(d=>d.i.remaining>0);
+}
+function _geoDebtChips(debts,excl){
+  if(!debts.length) return '';
+  return `<div style="margin-top:5px;padding:5px 9px;background:rgba(255,77,109,.1);border:1px solid rgba(255,77,109,.3);border-radius:var(--rs);font-size:10px;font-weight:700;display:flex;flex-wrap:wrap;gap:5px;">${debts.map(({m,i})=>{
+    const c=i.partial?['rgba(245,166,35,.15)','var(--amber)']:['rgba(255,77,109,.15)','var(--red)'];
+    const t=excl?`${monthLabelAr(m)} — حضر ${i.attended}/${GEO_SESSIONS_PER_MONTH} حصص — ${i.partial?'متبقي '+fmtM(i.remaining)+' (من '+fmtM(i.fee)+')':fmtM(i.remaining)}`
+      :monthLabelAr(m)+(i.partial?' — متبقي '+fmtM(i.remaining):'');
+    return `<span style="background:${c[0]};color:${c[1]};padding:2px 7px;border-radius:6px;">${t}</span>`;
+  }).join('')}</div>`;
+}
+// ── إحصائيتا الفلتر الحالي للجيولوجيا (عدد السجلات وإجماليها + المتبقي) ──
+function _updateGeoStats(rows,sf,debtMode){
+  // المستبعدون لا يُحتسبون إلا في فلترهم، والإخوة يُحسبون فرداً واحداً
+  const list=sf==='excluded'?rows:rows.filter(r=>!r.excl);
+  const keep=new Set(_dedupeSiblingsForTotals(list.map(r=>r.s)).map(s=>s.id));
+  const st=list.filter(r=>keep.has(r.s.id));
+  const rem=r=>debtMode?r.debts.reduce((a,d)=>a+d.i.remaining,0):r.i.remaining;
+  const amt=r=>(!debtMode&&r.i.paid>0)?r.i.paid:rem(r);
+  const owing=st.filter(r=>rem(r)>0);
+  const set=(id,count,html)=>{ const el=document.getElementById(id); if(!el) return; el.style.display=count?'flex':'none'; el.innerHTML=count?html:''; };
+  const sep=' <span style="color:var(--text3);">|</span> ';
+  const label=sf==='excluded'?'طالب مستبعد مديون':debtMode?'طالب مديون':'سجل';
+  set('geo-filter-stat',st.length,`📊 ${st.length} ${label}${sep}${fmtM(st.reduce((a,r)=>a+amt(r),0))}`);
+  set('geo-remaining-stat',owing.length,`🔶 ${owing.length} متبقي${sep}${fmtM(owing.reduce((a,r)=>a+rem(r),0))}`);
+}
 function renderGeoPays(){
   const mEl=document.getElementById('geo-month-f'); if(mEl&&!mEl.value) mEl.value=localMonth();
-  const m=mEl?.value||localMonth();
+  const m=mEl?.value||localMonth(), curM=localMonth();
   const gsel=document.getElementById('geo-grp-f');
-  if(gsel){ const v=gsel.value; const gids=[...new Set((DB.geoPayments||[]).map(g=>stu(g.studentId)?.groupId).filter(Boolean))];
+  if(gsel){ const v=gsel.value; const gids=[...new Set([...(DB.geoPayments||[]).map(g=>g.studentId), ...[..._geoFridaySet()]].filter(id=>_isThirdSecStu(stu(id))||(DB.geoPayments||[]).some(g=>g.studentId===id)).map(id=>stu(id)?.groupId).filter(Boolean))];
     gsel.innerHTML='<option value="">كل المجموعات</option>'+gids.map(id=>`<option value="${id}">${grpN(id)}</option>`).join(''); gsel.value=v; }
   const gf=gsel?.value||'', sf=document.getElementById('geo-st-f')?.value||'';
+  const debtMode=sf==='curdebt'||sf==='overdue'||sf==='excluded';
+  if(mEl){ mEl.disabled=debtMode; mEl.style.opacity=debtMode?'.5':''; mEl.style.cursor=debtMode?'not-allowed':''; mEl.title=debtMode?'غير متاح عند اختيار "مديونيات سابقة/حالية/المستبعدين" — الشهر محدد تلقائياً':'الشهر'; }
   const qf=(document.getElementById('geo-search')?.value||'').trim().toLowerCase();
-  const subIds=[...new Set((DB.geoPayments||[]).map(g=>g.studentId))];
-  let rows=subIds.map(id=>stu(id)).filter(s=>s&&_geoApplies(s.id)&&(!gf||s.groupId===gf)
-      &&(!qf||(s.fname+' '+s.lname).toLowerCase().includes(qf)||String(s.barcode||s.id||'').toLowerCase().includes(qf))
-      &&(_geoStartMonth(s.id)||'9999')<=m)
-    .map(s=>({s,i:_geoMonthInfo(s.id,m)}));
-  const allRows=rows;
-  if(sf) rows=rows.filter(r=>r.i.state===sf);
-  const collected=(DB.geoPayments||[]).filter(g=>(g.status==='paid'||g.status==='partial')&&_geoMonthOf(g)===m&&_geoApplies(g.studentId)).reduce((a,g)=>a+(+g.amount||0),0);
-  const unpaidRows=allRows.filter(r=>r.i.state!=='paid');
+  // المشتركون = من لهم دفعات جيولوجيا + طلاب الثالث الثانوي الذين يحضرون يوم الجمعة (حتى لو لم يدفعوا بعد)
+  const subIds=[...new Set([...(DB.geoPayments||[]).map(g=>g.studentId), ...[..._geoFridaySet()].filter(id=>_isThirdSecStu(stu(id)))])];
+  const all=subIds.map(id=>stu(id)).filter(s=>s&&_geoEligible(s.id)&&!isStuExempt(s.id));
+  const match=s=>(!gf||s.groupId===gf)&&(!qf||(s.fname+' '+s.lname).toLowerCase().includes(qf)||String(s.barcode||s.id||'').toLowerCase().includes(qf));
+  const regular=all.filter(s=>!isStuFinExcluded(s.id));
+  // الكروت: بنفس طريقة حساب كروت سجل المدفوعات (بدون المستبعدين، والإخوة يُحسبون فرداً واحداً)
+  const sum=d=>d.reduce((a,x)=>a+x.i.remaining,0);
+  const counted=(DB.geoPayments||[]).filter(g=>stu(g.studentId)&&!isStuFinExcluded(g.studentId));
+  const collected=counted.filter(g=>g.status==='paid'||g.status==='partial').reduce((a,g)=>a+(+g.amount||0),0);
+  const unpaidNow=_dedupeSiblingsForTotals(regular.filter(s=>_geoFeeForStudent(s)>0&&_geoMonthsRange(s.id).includes(curM)&&_geoMonthInfo(s.id,curM).remaining>0));
   document.getElementById('geo-metrics').innerHTML=`
-    <div class="mc mc-g"><div class="mi">✅</div><div class="mv">${fmtM(collected)}</div><div class="ml">محصّل ${monthLabelAr(m)}</div></div>
-    <div class="mc mc-r"><div class="mi">⏳</div><div class="mv">${unpaidRows.length}</div><div class="ml">غير مسددين</div></div>
-    <div class="mc mc-a"><div class="mi">💳</div><div class="mv">${fmtM(unpaidRows.reduce((a,r)=>a+r.i.remaining,0))}</div><div class="ml">إجمالي المتأخر</div></div>
-    <div class="mc mc-b"><div class="mi">👥</div><div class="mv">${allRows.length}</div><div class="ml">مشتركو الجيولوجيا</div></div>`;
+    <div class="mc mc-g"><div class="mi">✅</div><div class="mv">${fmtM(collected)}</div><div class="ml">إجمالي المحصل</div></div>
+    <div class="mc mc-r"><div class="mi">⏳</div><div class="mv">${unpaidNow.length}</div><div class="ml">غير مسددين</div></div>
+    <div class="mc mc-a"><div class="mi">💳</div><div class="mv">${fmtM(unpaidNow.reduce((a,s)=>a+_geoMonthInfo(s.id,curM).remaining,0))}</div><div class="ml">إجمالي المتأخر</div></div>
+    <div class="mc mc-b"><div class="mi">📋</div><div class="mv">${counted.length}</div><div class="ml">إجمالي الدفعات</div></div>`;
+  // المستبعدون يظهرون في فلترهم، أو عند البحث عنهم بدون فلتر (كما في سجل المدفوعات)
+  const pool=sf==='excluded'?all.filter(s=>isStuFinExcluded(s.id)):(!sf&&qf?all:regular);
+  const rows=[];
+  pool.filter(match).forEach(s=>{
+    const excl=isStuFinExcluded(s.id);
+    let debts=_geoDebts(s.id);
+    if(sf==='curdebt') debts=debts.filter(d=>d.m===curM);
+    else if(sf==='overdue') debts=debts.filter(d=>d.m<curM);
+    if(debtMode){ if(debts.length) rows.push({s,excl,debts}); return; }
+    if((_geoStartMonth(s.id)||'9999')>m) return;
+    const i=excl?_geoExclMonthInfo(s.id,m):_geoMonthInfo(s.id,m);
+    const state=excl?(i.remaining<=0?'paid':i.partial?'partial':'unpaid'):i.state;
+    if(sf&&state!==sf) return;
+    rows.push({s,excl,debts,i,state});
+  });
+  _updateGeoStats(rows,sf,debtMode);
   const tb=document.getElementById('geo-tbody');
-  if(!rows.length){ tb.innerHTML=`<tr><td colspan="7" style="text-align:center;padding:2.5rem;color:var(--text3);">${subIds.length?'لا توجد نتائج':'لا يوجد مشتركون في الجيولوجيا بعد — يبدأ الاشتراك بأول دفعة جيولوجيا من شاشة دفعات الطالب'}</td></tr>`; return; }
+  if(!rows.length){ tb.innerHTML=`<tr><td colspan="7" style="text-align:center;padding:2.5rem;color:var(--text3);">${!subIds.length?'لا يوجد مشتركون في الجيولوجيا بعد — يبدأ الاشتراك بأول دفعة جيولوجيا من شاشة دفعات الطالب':sf==='overdue'?'لا توجد مديونيات سابقة لهذا الاختيار':sf==='excluded'?'لا توجد مديونيات للطلاب المستبعدين':sf==='curdebt'?'لا توجد مديونيات للشهر الحالي لهذا الاختيار':'لا توجد نتائج'}</td></tr>`; return; }
   const isSup=document.body.dataset.role==='supervisor';
-  tb.innerHTML=rows.sort((a,b)=>(a.s.fname+a.s.lname).localeCompare(b.s.fname+b.s.lname,'ar')).map(({s,i})=>{
-    const [lb,col]=_geoStateBadge(i.state);
-    return `<tr>
-      <td style="font-weight:700;">${s.fname} ${s.lname}</td>
+  tb.innerHTML=rows.sort((a,b)=>(a.excl-b.excl)||(a.s.fname+a.s.lname).localeCompare(b.s.fname+b.s.lname,'ar')).map(({s,excl,debts,i,state})=>{
+    const total=sum(debts);
+    const [lb,col]=sf==='overdue'?['⚠️ مديونية سابقة','var(--red)']:sf==='excluded'?['🚫 مستبعد — مديونية','var(--red)']:sf==='curdebt'?['🕒 مديونية حالية','var(--red)']:_geoStateBadge(state);
+    const paid=debtMode?debts.reduce((a,d)=>a+d.i.paid,0):i.paid;
+    const payMonth=!debtMode&&state!=='paid'?m:debts[0]?.m;
+    const badge=excl?' <span style="font-size:9px;font-weight:800;color:var(--red);background:rgba(255,77,109,.12);border:1px solid rgba(255,77,109,.3);border-radius:8px;padding:1px 6px;">⛔ مستبعد</span>':'';
+    return `<tr${excl?' style="background:rgba(255,77,109,.07);"':''}>
+      <td><div style="font-weight:700;">${s.fname} ${s.lname}${_joinTag(s)}${badge}</div>${_geoDebtChips(debts,excl)}</td>
       <td style="font-size:11px;color:var(--text2);">${grpN(s.groupId)}</td>
-      <td style="font-size:12px;">${monthLabelAr(m)}</td>
-      <td style="font-weight:800;color:var(--green);">${fmtM(i.paid)}</td>
-      <td style="font-weight:800;color:${i.remaining>0?'var(--red)':'var(--text3)'};">${i.remaining>0?fmtM(i.remaining):'—'}</td>
-      <td><span style="font-size:10.5px;font-weight:700;padding:3px 10px;border-radius:20px;color:${col};background:rgba(255,255,255,.05);">${lb}</span></td>
+      <td style="font-size:12px;">${debtMode?(debts.length===1?'شهر واحد':debts.length===2?'شهران':debts.length+(debts.length<11?' شهور':' شهر')):monthLabelAr(m)}</td>
+      <td style="font-weight:800;color:var(--green);">${fmtM(paid)}</td>
+      <td style="font-weight:800;color:${total>0?'var(--red)':'var(--text3)'};">${total>0?fmtM(total):'—'}</td>
+      <td><span style="font-size:10.5px;font-weight:700;padding:3px 10px;border-radius:20px;color:${col};background:rgba(255,255,255,.05);white-space:nowrap;">${lb}</span></td>
       <td style="white-space:nowrap;">
-        ${(i.state!=='paid'&&!isSup)?`<button class="btn btn-sm" style="background:rgba(0,201,177,.12);color:#00c9b1;border:1px solid rgba(0,201,177,.35);" onclick="_geoOpenPay('${s.id}','${m}')">💳 سداد</button>`:''}
+        ${(payMonth&&!isSup)?`<button class="btn btn-sm" style="background:rgba(0,201,177,.12);color:#00c9b1;border:1px solid rgba(0,201,177,.35);" onclick="_geoOpenPay('${s.id}','${payMonth}')">💳 سداد</button>`:''}
         <button class="btn btn-secondary btn-sm" onclick="openEditPaysForStudent('${s.id}')">📋 دفعات الطالب</button>
       </td></tr>`;
   }).join('');
