@@ -1272,7 +1272,7 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
       <div class="th">
         <div class="tt">⛰️ اشتراك الجيولوجيا الشهري</div>
         <div class="filt" style="flex-wrap:wrap;gap:6px;">
-          <input class="fi" id="geo-search" placeholder="🔍 بحث بالاسم أو الباركود..." style="width:200px;" oninput="renderGeoPays()">
+          <input class="fi" id="geo-search" placeholder="🔍 بحث بالاسم أو الباركود..." style="width:200px;" oninput="renderGeoPays()" onkeydown="if(event.key==='Enter'){event.preventDefault();_geoEnterSelect();}" autocomplete="off">
           <select class="fs" style="width:130px" id="geo-grp-f" onchange="renderGeoPays()"><option value="">كل المجموعات</option></select>
           <input class="fi" type="month" id="geo-month-f" style="width:145px;" oninput="renderGeoPays()" title="الشهر">
           <select class="fs" style="width:120px" id="geo-st-f" onchange="renderGeoPays()"><option value="">الحالة</option><option value="paid">مسدد</option><option value="unpaid">غير مسدد</option><option value="partial">جزئي</option><option value="curdebt">🕒 مديونيات حالية</option><option value="overdue">⚠️ مديونيات سابقة</option><option value="excluded">🚫 مديونيات المستبعدين</option></select>
@@ -3999,7 +3999,14 @@ function _getStuMap(){ if(!_cache.stuMap) _cache.stuMap=new Map(DB.students.map(
 const cls  = id => _getClsMap().get(id);
 const grp  = id => _getGrpMap().get(id);
 // ── الرسوم الفعلية للطالب: حالة الدفع الخاصة أولاً، وإلا فسعر مجموعته المُحدد، وإلا رسومه الفردية، وإلا الرسوم العامة ──
+// ── طلاب مجموعات الجيولوجيا (اسم المجموعة يحتوي "جيولوجيا") لا يُحتسب عليهم أي اشتراك أحياء ──
+function isGeoOnlyStu(s){ return !!s && /[جح]يولوج/.test((grp(s.groupId)||{}).name||''); }
+// خارج حساب الأحياء: معفى، أو طالب جيولوجيا فقط
+function isBioExempt(sid){ return isStuExempt(sid) || isGeoOnlyStu(stu(sid)); }
+// حالة اشتراك الأحياء للعرض
+function bioPayText(sid,yes,no){ return isPaid(sid)?yes:isGeoOnlyStu(stu(sid))?'—':no; }
 function stuEffectiveFee(s){
+  if(isGeoOnlyStu(s)) return 0;
   if(!s) return DB.settings.fee||0;
   const special=(DB.specialPays||[]).find(x=>x.studentId===s.id);
   if(special && special.amount!=null) return special.amount;
@@ -4007,6 +4014,7 @@ function stuEffectiveFee(s){
 }
 // ── طالب مستبعد لم يحضر أي حصة في الشهر الحالي → لا مستحقات عليه هذا الشهر ──
 function stuNoDueThisMonth(sid){
+  if(isGeoOnlyStu(stu(sid))) return true;
   return isStuFinExcluded(sid) && excludedMonthDebtInfo(sid,localMonth()).attended===0;
 }
 // ── مبلغ التذكير: الرسوم العادية، أما المستبعد فالمتبقي بحسب حصص حضوره هذا الشهر ──
@@ -4027,6 +4035,7 @@ function stuUnpaidAmount(s){
 // (حاضر/متأخر/استثنائي/مستأذن بعذر) — والمتبقي = المستحق − ما دفعه. لو الشهر مسدد بالكامل فالمتبقي صفر ──
 const EXCL_SESSIONS_PER_MONTH = 8;
 function excludedMonthDebtInfo(sid,m){
+  if(isGeoOnlyStu(stu(sid))) return {remaining:0,paid:0,due:0,fee:0,attended:0,partial:false};
   const s=stu(sid); const fee=stuEffectiveFee(s);
   let attended=0;
   Object.keys(DB.attendance).forEach(d=>{
@@ -4069,6 +4078,7 @@ function _exclNoDebtWhy(s){
   return 'كل الشهور التي حضرها مسددة — '+ms.map(m=>{ const e=excludedMonthDebtInfo(s.id,m); return `${monthLabelAr(m)}: حضر ${e.attended}/${EXCL_SESSIONS_PER_MONTH} ← ${e.remaining>0?'متبقي '+fmtM(e.remaining):'مسدد ✅'}`; }).join(' · ');
 }
 function monthDebtInfo(sid,m){
+  if(isGeoOnlyStu(stu(sid))) return {remaining:0,paid:0,fee:0,partial:false};
   const s=stu(sid); const fee=stuEffectiveFee(s);
   const pays=DB.payments.filter(p=>p.studentId===sid&&p.month===m);
   // ── الطالب المستبعد: الشهر الذي لم يحضر فيه لا يُحتسب عليه، وغيره يُحتسب بقدر حصص حضوره فقط ──
@@ -4194,7 +4204,7 @@ function isPaid(sid){
 function getUnpaidMonthsSince(sid){
   const key='ums_'+sid;
   if(_cache[key]!=null) return _cache[key];
-  const s=stu(sid); if(!s||!s.date) return (_cache[key]=[]);
+  const s=stu(sid); if(!s||!s.date||isGeoOnlyStu(s)) return (_cache[key]=[]);
   const startDate=new Date(s.date);
   if(isNaN(startDate.getTime())) return (_cache[key]=[]);
   const now=new Date();
@@ -4497,6 +4507,7 @@ function gpStudentsNewest(){
   gp('students');
 }
 function gp(id){
+  if(id==='payments') _focusGeoSearch(); // يعمل فقط لو تبويب الجيولوجيا هو الظاهر
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('.ni').forEach(n=>n.classList.remove('active'));
   document.getElementById('page-'+id)?.classList.add('active');
@@ -4575,7 +4586,7 @@ function renderDashboard(){
   const todayPresentOnly=todayStudents.filter(s=>att[s.id]==='present').length;
   const todayLate=todayStudents.filter(s=>att[s.id]==='late').length;
   const todayAttended=todayStudents.filter(s=>att[s.id]==='present'||att[s.id]==='late'||att[s.id]==='exceptional').length;
-  const unpaid=DB.students.filter(s=>!isPaid(s.id)&&!isStuFinExcluded(s.id)&&!isStuExempt(s.id));
+  const unpaid=DB.students.filter(s=>!isPaid(s.id)&&!isStuFinExcluded(s.id)&&!isBioExempt(s.id));
   // الإخوة تُحسب كشخص واحد بقيمة واحدة في العدّ والإجمالي معاً — مش كل أخ بعدّه/بقيمته لوحده
   const unpaidForTotal=_dedupeSiblingsForTotals(unpaid);
   const unpaidN=unpaidForTotal.length;
@@ -4600,7 +4611,7 @@ function renderDashboard(){
     <tr><td><div style="display:flex;align-items:center;gap:7px;"><div class="av av28" style="background:${s.color}20;color:${s.color}">${s.fname[0]}</div><span style="font-weight:600;">${s.fname} ${s.lname}</span></div></td>
     <td style="font-size:11px;color:var(--text2)">${clsN(s.classId)}</td>
     <td><div class="pw" style="min-width:70px"><div class="pb"><div class="pf" style="width:${attPct(s.id)}%;background:${grCol(attPct(s.id))}"></div></div><span class="pl" style="color:${grCol(attPct(s.id))}">${attPct(s.id)}%</span></div></td>
-    <td><span class="badge ${isPaid(s.id)?'bg-g':'bg-r'}">${isPaid(s.id)?'✅':'⏳'}</span></td></tr>`).join('');
+    <td><span class="badge ${isPaid(s.id)?'bg-g':isGeoOnlyStu(s)?'bg-b':'bg-r'}">${bioPayText(s.id,'✅','⏳')}</span></td></tr>`).join('');
     return `<tr class="dash-date-sep"><td colspan="4">📅 ${_dashDateLabel(d)} <span style="opacity:.65;font-weight:600;">(${list.length})</span></td></tr>${rows}`;
   }).join('')||'<tr><td colspan="4" style="text-align:center;color:var(--text3);padding:1rem;">لا يوجد طلاب</td></tr>';
 
@@ -4850,7 +4861,7 @@ function getExportStudentRow(s, selectedIds, idx){
     fee:       stuEffectiveFee(s),
     phone:     s.phone   || '—',
     pphone:    s.parentPhone || '—',
-    paystatus: isPaid(s.id) ? 'مسدد' : pays.length ? 'جزئي' : 'لم يسدد',
+    paystatus: isPaid(s.id) ? 'مسدد' : isGeoOnlyStu(s) ? '—' : pays.length ? 'جزئي' : 'لم يسدد',
     totalpaid: totalPaid,
     lastpay:   lastPay ? lastPay.amount : 0,
     lastpaydt: lastPay ? lastPay.date   : '—',
@@ -5222,7 +5233,7 @@ function getPayExportRows(months, statusSet, spSet, clsF, grpF, exclSet){
     if(exclSet && !exclSet.has(isStuFinExcluded(s.id)?'excluded':'active')) return;
     const matches = months.some(m=>{
       const p = DB.payments.find(x=>x.studentId===s.id && x.month===m);
-      const status = p ? p.status : 'unpaid';
+      const status = p ? p.status : (isGeoOnlyStu(s)?'none':'unpaid');
       return statusSet.has(status);
     });
     if(!matches) return;
@@ -5237,7 +5248,7 @@ function _pexMonthMark(sid, m){
   const status = p ? p.status : 'unpaid';
   if(status==='paid') return '✔';
   if(status==='partial') return 'جزئي';
-  return '☐';
+  return isGeoOnlyStu(stu(sid))?'—':'☐';
 }
 const _PEX_SP_TEXT = {exemption:'معفي', discount:'تخفيض', siblings:'إخوة', none:'—'};
 
@@ -5415,7 +5426,7 @@ function renderPvwFinStats(){
   const gf=document.getElementById('pvw-grp')?.value||'';
   const allStudents=DB.students.filter(s=>(!cf||s.classId===cf)&&(!gf||s.groupId===gf)&&!isStuFinExcluded(s.id));
   // توحيد المنطق مع بقية شاشات الإحصائيات (لوحة التحكم / المدفوعات): الإخوة يُحسبوا كوحدة واحدة بقيمة واحدة
-  const students=_dedupeSiblingsForTotals(allStudents);
+  const students=_dedupeSiblingsForTotals(allStudents.filter(s=>!isGeoOnlyStu(s)));
   const month=localMonth();
   let paidCount=0, paidAmount=0, partialCount=0, partialAmount=0, dueRemaining=0, unpaidCount=0, unpaidAmount=0;
   students.forEach(s=>{
@@ -6641,7 +6652,7 @@ function showGroupStudents(gid){
       <span class="badge bg-b">${students.length} طالب</span>
       <span class="badge bg-a">رسوم: ${fmtM(g.fee)}</span>
       <span class="badge bg-g">مسددون: ${students.filter(s=>isPaid(s.id)).length}</span>
-      <span class="badge bg-r">غير مسددين: ${students.filter(s=>!isPaid(s.id)).length}</span>
+      <span class="badge bg-r">غير مسددين: ${students.filter(s=>!isPaid(s.id)&&!isGeoOnlyStu(s)).length}</span>
     </div>
     ${students.length?`<table><thead><tr><th>الطالب</th><th>الباركود</th><th>الهاتف</th><th>الحضور</th><th>المتوسط</th><th>الرسوم</th><th>واتساب</th></tr></thead><tbody>
     ${students.map(s=>{ const ap=attPct(s.id); const avg=stuAvg(s.id); return `<tr>
@@ -6650,7 +6661,7 @@ function showGroupStudents(gid){
       <td style="font-size:11px;color:var(--text2);">${s.phone}</td>
       <td><div class="pw"><div class="pb"><div class="pf" style="width:${ap}%;background:${grCol(ap)}"></div></div><span class="pl" style="color:${grCol(ap)}">${ap}%</span></div></td>
       <td>${avg!==null?`<span class="badge ${grBadge(avg)}">${avg}%</span>`:'—'}</td>
-      <td><span class="badge ${isPaid(s.id)?'bg-g':'bg-r'}">${isPaid(s.id)?'✅':'⏳'}</span></td>
+      <td><span class="badge ${isPaid(s.id)?'bg-g':isGeoOnlyStu(s)?'bg-b':'bg-r'}">${bioPayText(s.id,'✅','⏳')}</span></td>
       <td style="display:flex;gap:3px;justify-content:center;"><button class="btn btn-wa btn-xs" onclick="sendStuWA('${s.id}')">📱</button><button class="btn btn-tg btn-xs" onclick="sendStuTG('${s.id}')">✈️</button><button class="btn btn-wa btn-xs" title="إرسال رابط مجموعة واتساب" onclick="sendGrpInviteWA('${s.id}')">🔗</button></td>
     </tr>`; }).join('')}
     </tbody></td>`:'<div class="empty"><div>لا يوجد طلاب في هذه المجموعة</div></div>'}`;
@@ -6661,7 +6672,7 @@ function printGroupStudentsPDF(){
   if(!_currentGroupForPDF) return;
   const g=_currentGroupForPDF;
   const students=DB.students.filter(s=>s.groupId===g.id);
-  const rows=students.map(s=>`<tr><td>${s.fname} ${s.lname}</td><td>${s.barcode||s.id}</td><td>${s.phone}</td><td>${attPct(s.id)}%</td><td>${stuAvg(s.id)||'—'}</td><td>${isPaid(s.id)?'مسدد':'غير مسدد'}</td>`).join('');
+  const rows=students.map(s=>`<tr><td>${s.fname} ${s.lname}</td><td>${s.barcode||s.id}</td><td>${s.phone}</td><td>${attPct(s.id)}%</td><td>${stuAvg(s.id)||'—'}</td><td>${bioPayText(s.id,'مسدد','غير مسدد')}</td>`).join('');
   const w=window.open('','_blank');
   w.document.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="UTF-8"><title>طلاب المجموعة</title>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
@@ -11124,7 +11135,14 @@ function switchPayTab(tab,btn){
   const _gt=document.getElementById('pay-tab-geo'); if(_gt) _gt.style.display=tab==='geo'?'block':'none';
   if(tab==='main') renderPayments();
   else if(tab==='special') renderSpecialPays();
-  else if(tab==='geo') renderGeoPays();
+  else if(tab==='geo'){ renderGeoPays(); _focusGeoSearch(); }
+}
+// وضع المؤشر في خانة بحث الجيولوجيا عند الدخول (مع تحديد النص القديم ليُستبدل بالكتابة)
+function _focusGeoSearch(){
+  setTimeout(()=>{
+    const i=document.getElementById('geo-search');
+    if(i && i.offsetParent!==null){ i.focus({preventScroll:true}); i.select(); }
+  },50);
 }
 // ── مسح الباركود في خانة البحث بتبويب المدفوعات: فتح سجل الطالب تلقائياً ──
 let _lastPayBarcodeOpened='';
@@ -11201,7 +11219,7 @@ function renderPayments(){
     const s=stu(p.studentId); return s && !isStuFinExcluded(s.id); // الطلاب المستبعدين لا يُحتسبون ضمن أي إحصائية مالية
   }).reduce((a,b)=>a+b.amount,0);
   // ── الطلاب المستبعدين (غياب 3 أيام متتالية) لا يُحتسبون ضمن غير المسددين ولا المتأخرات ──
-  const unpaidSt=DB.students.filter(s=>!isPaid(s.id)&&!isStuFinExcluded(s.id)&&!isStuExempt(s.id));
+  const unpaidSt=DB.students.filter(s=>!isPaid(s.id)&&!isStuFinExcluded(s.id)&&!isBioExempt(s.id));
   // الإخوة تُحسب كشخص واحد بقيمة واحدة في العدّ والإجمالي معاً — مش كل أخ بعدّه/بقيمته لوحده
   const unpaidStForTotal=_dedupeSiblingsForTotals(unpaidSt);
   // ── إجمالي عدد الدفعات: بدون دفعات الطلاب المستبعدين ──
@@ -11230,7 +11248,7 @@ function renderPayments(){
   // ══════════════════════════════════════════════════════════
   if(sf==='overdue'||sf==='curdebt'||sf==='excluded'){
     // مديونيات المستبعدين: الطلاب المستبعدين فقط (غياب 3 أيام متتالية)، وبقية الفلاتر تعمل بشكل طبيعي
-    let candidates=DB.students.filter(s=>(!cf||s.classId===cf)&&(!gf||s.groupId===gf)&&(sf==='excluded'?isStuFinExcluded(s.id):!isStuFinExcluded(s.id))&&!isStuExempt(s.id));
+    let candidates=DB.students.filter(s=>(!cf||s.classId===cf)&&(!gf||s.groupId===gf)&&(sf==='excluded'?isStuFinExcluded(s.id):!isStuFinExcluded(s.id))&&!isBioExempt(s.id));
     if(qf){
       candidates=candidates.filter(s=>{
         const nm=(s.fname+' '+s.lname).toLowerCase();
@@ -11311,7 +11329,7 @@ function renderPayments(){
   const _stuDebt=(sid)=>{
     const allPays=DB.payments.filter(p=>p.studentId===sid);
     const _exS=isStuFinExcluded(sid);
-    const unpaidCount=allPays.filter(p=>p.status==='unpaid'&&!(_exS&&excludedMonthDebtInfo(sid,p.month).attended===0)).length;
+    const unpaidCount=isGeoOnlyStu(stu(sid))?0:allPays.filter(p=>p.status==='unpaid'&&!(_exS&&excludedMonthDebtInfo(sid,p.month).attended===0)).length;
     const s2=stu(sid);
     const fee=stuEffectiveFee(s2);
     // حساب الباقي: مجموع ما دُفع في كل الشهور الجزئية مقارنةً بالرسوم
@@ -11344,7 +11362,7 @@ function renderPayments(){
   const _unlAmt=(st)=>{ const di=_monthDI(st.id,_chkMonth); if(_exclNoAtt(st.id,_chkMonth)) return 0; return di.partial?di.remaining:stuEffectiveFee(st); };
   // ── الطلاب المستبعدين (غياب 3 أيام متتالية) بيتخفوا من القوائم افتراضيًا، لكن لو البحث (qf) بيطابق اسمهم/كودهم بالظبط بيظهروا عشان تقدر تراجع سجلهم — مع بقائهم مستبعدين تمامًا من أي إجمالي/حساب مالي ──
   const _matchesSearch=(s)=>{ if(!qf) return false; const fullName=(s.fname+' '+s.lname).toLowerCase(); const barcode=(s.barcode||s.id||'').toLowerCase(); return fullName.includes(qf)||barcode.includes(qf); };
-  let rawList=DB.payments.filter(p=>{ const s=stu(p.studentId); if(!s)return false;  if(isStuExempt(s.id))return false; const _exSearch=_matchesSearch(s)&&isStuFinExcluded(s.id); /* مستبعد مطابق للبحث: يظهر عادي بكل مدفوعاته وبدون تقييد بالشهر */ if(!_exSearch&&p.status==='unpaid'&&_exclNoAtt(s.id,p.month))return false; const fullName=(s.fname+' '+s.lname).toLowerCase(); const barcode=(s.barcode||s.id||'').toLowerCase(); return (!cf||s?.classId===cf)&&(!gf||s?.groupId===gf)&&(!sf||p.status===sf)&&(!mf||p.month===mf||_exSearch)&&(!qf||fullName.includes(qf)||barcode.includes(qf)); });
+  let rawList=DB.payments.filter(p=>{ const s=stu(p.studentId); if(!s)return false;  if(isStuExempt(s.id))return false; if(isGeoOnlyStu(s)&&p.status!=='paid'&&p.status!=='partial')return false; const _exSearch=_matchesSearch(s)&&isStuFinExcluded(s.id); /* مستبعد مطابق للبحث: يظهر عادي بكل مدفوعاته وبدون تقييد بالشهر */ if(!_exSearch&&p.status==='unpaid'&&_exclNoAtt(s.id,p.month))return false; const fullName=(s.fname+' '+s.lname).toLowerCase(); const barcode=(s.barcode||s.id||'').toLowerCase(); return (!cf||s?.classId===cf)&&(!gf||s?.groupId===gf)&&(!sf||p.status===sf)&&(!mf||p.month===mf||_exSearch)&&(!qf||fullName.includes(qf)||barcode.includes(qf)); });
   // ── سجل واحد فقط لكل طالب (آخر دفعة بحسب تاريخ الإنشاء) ──
   const seenStu=new Map();
   rawList.forEach(p=>{ const ex=seenStu.get(p.studentId); if(!ex||(p.createdAt||'')>(ex.createdAt||''))seenStu.set(p.studentId,p); });
@@ -11352,7 +11370,7 @@ function renderPayments(){
   const listedIds=new Set(list.map(p=>p.studentId));
   const unlistedUnpaid=DB.students.filter(s=>{
     
-    if(isStuExempt(s.id))return false;
+    if(isBioExempt(s.id))return false;
     if(_exclNoAtt(s.id,_chkMonth)&&!_matchesSearch(s))return false;
     // ── تجاهل الطالب لو الشهر المطلوب فحصه قبل تاريخ التحاقه فعلاً (مايستحقش عليه اشتراك أصلاً) ──
     if(s.date){
@@ -11408,7 +11426,7 @@ function renderPayments(){
   if(qf && (!sf||sf==='unpaid'||sf==='partial')){
     const _tb2=document.getElementById('pay-tbody');
     const _shown=new Set(); (_tb2.innerHTML||'').replace(/openEditPaysForStudent\('([^']+)'\)/g,(m,id)=>{ _shown.add(id); return m; });
-    const _exCand=DB.students.filter(s=>isStuFinExcluded(s.id)&&_matchesSearch(s)&&(!cf||s.classId===cf)&&(!gf||s.groupId===gf)&&!isStuExempt(s.id));
+    const _exCand=DB.students.filter(s=>isStuFinExcluded(s.id)&&_matchesSearch(s)&&(!cf||s.classId===cf)&&(!gf||s.groupId===gf)&&!isBioExempt(s.id));
     let _exHtml='';
     _exCand.forEach(s=>{
       const ums=excludedUnpaidMonths(s.id);
@@ -12683,6 +12701,20 @@ function _updateGeoStats(rows,sf,debtMode){
   set('geo-filter-stat',st.length,`📊 ${st.length} ${label}${sep}${fmtM(st.reduce((a,r)=>a+amt(r),0))}`);
   set('geo-remaining-stat',owing.length,`🔶 ${owing.length} متبقي${sep}${fmtM(owing.reduce((a,r)=>a+rem(r),0))}`);
 }
+// Enter في بحث الجيولوجيا: لو النتيجة طالب واحد (أو الباركود مطابق) تُفتح قائمة دفعاته مباشرة
+function _geoEnterSelect(){
+  const inp=document.getElementById('geo-search');
+  const qf=(inp?.value||'').trim().toLowerCase();
+  if(!qf) return;
+  renderGeoPays();
+  const ids=new Set();
+  (document.getElementById('geo-tbody')?.innerHTML||'').replace(/openEditPaysForStudent\('([^']+)'\)/g,(m,id)=>{ ids.add(id); return m; });
+  const byCode=DB.students.find(s=>String(s.barcode||s.id||'').toLowerCase()===qf && _geoEligible(s.id));
+  const sid=byCode?byCode.id:(ids.size===1?[...ids][0]:null);
+  if(sid){ inp.blur(); openEditPaysForStudent(sid); }
+  else if(!ids.size) toast('لا توجد نتائج مطابقة','e');
+  else toast('يوجد '+ids.size+' طلاب مطابقين — اكتب اسماً أدق ثم اضغط Enter','i');
+}
 function renderGeoPays(){
   const mEl=document.getElementById('geo-month-f'); if(mEl&&!mEl.value) mEl.value=localMonth();
   const m=mEl?.value||localMonth(), curM=localMonth();
@@ -13527,7 +13559,7 @@ function _autoRegisterSiblingPayments(sid, amt, month, date, status, note, invCo
   siblings.forEach(s=>{
     // تحقق: هل الأخ دفع الشهر ده مسبقاً؟
     const alreadyPaid = DB.payments.some(p=>p.studentId===s.id&&p.month===month&&(p.status==='paid'||p.status==='partial'));
-    if(alreadyPaid) return;
+    if(alreadyPaid || isGeoOnlyStu(s)) return; // أخ الجيولوجيا لا تُسجَّل له دفعة أحياء
     // احسب المبلغ الخاص بالأخ من specialPays
     const sibAmt = (DB.specialPays||[]).find(x=>x.studentId===s.id)?.amount ?? amt;
     const sibCode = s.barcode||s.id;
@@ -15419,12 +15451,12 @@ function switchRep(tab,btn){
     const paidStudents=paidStudentIds.map(id=>DB.students.find(s=>s.id===id)).filter(Boolean);
 
     // الطلاب غير المسددين (لا توجد دفعة مسددة لهم خلال الفترة) — باستثناء المعفيين والمستبعدين (لا يُحتسبون في أي إحصائية مالية)
-    const unpaidStudents=DB.students.filter(s=>!paidStudentIds.includes(s.id)&&!isStuExempt(s.id)&&!isStuFinExcluded(s.id));
+    const unpaidStudents=DB.students.filter(s=>!paidStudentIds.includes(s.id)&&!isBioExempt(s.id)&&!isStuFinExcluded(s.id));
 
     const totalPaid=paidPayments.reduce((a,b)=>a+b.amount,0);
     const totalExp=DB.expenses.reduce((a,b)=>a+b.amount,0);
     // ── نسبة التسديد: من إجمالي الطلاب المُطالَبين بالسداد فعلياً (بدون المعفيين والمستبعدين) ──
-    const eligibleForPay=DB.students.filter(s=>!isStuExempt(s.id)&&!isStuFinExcluded(s.id));
+    const eligibleForPay=DB.students.filter(s=>!isBioExempt(s.id)&&!isStuFinExcluded(s.id));
     const payRate=eligibleForPay.length?Math.round(paidStudents.length/eligibleForPay.length*100):0;
 
     if(subEl) subEl.textContent=`من ${from||'—'} إلى ${to||'—'} — ${paidStudents.length} طالب مسدد`;
@@ -16638,7 +16670,7 @@ function switchRep(tab,btn){
     const total=DB.students.length;
     const present=Object.values(att).filter(v=>v==='present').length;
     // الإخوة تُحسب كشخص واحد بقيمة واحدة في العدّ — مش كل أخ بعدّه لوحده، والمُعفيّون لا يُحتسبون ضمن غير المسددين
-    const unpaidN=_dedupeSiblingsForTotals(DB.students.filter(s=>!isPaid(s.id)&&!isStuFinExcluded(s.id)&&!isStuExempt(s.id))).length;
+    const unpaidN=_dedupeSiblingsForTotals(DB.students.filter(s=>!isPaid(s.id)&&!isStuFinExcluded(s.id)&&!isBioExempt(s.id))).length;
     const totalRev=DB.payments.concat(_geoAsPays()).filter(p=>{
       if(p.status!=='paid'&&p.status!=='partial') return false;
       const s=stu(p.studentId); return s && !isStuFinExcluded(s.id); // الطلاب المستبعدين لا يُحتسبون في أي إحصائية مالية
@@ -17700,7 +17732,7 @@ function exportExcel(){
       'تاريخ الالتحاق'     : s.date         || '—',
       'الباركود / الكود'   : s.barcode || s.id,
       'الرسوم الشهرية'     : stuEffectiveFee(s),
-      'حالة الدفع'         : isPaid(s.id) ? 'مسدد' : pays.length > 0 ? 'جزئي' : 'لم يسدد',
+      'حالة الدفع'         : isPaid(s.id) ? 'مسدد' : isGeoOnlyStu(s) ? '—' : pays.length > 0 ? 'جزئي' : 'لم يسدد',
       'إجمالي المسدد'      : totalPaid,
       'آخر دفعة'           : lastPay ? lastPay.amount : 0,
       'تاريخ آخر دفعة'     : lastPay ? lastPay.date  : '—',
@@ -17737,7 +17769,7 @@ function exportExcel(){
     { 'البيان': 'عدد الذكور',        'القيمة': DB.students.filter(s=>s.gender!=='female').length },
     { 'البيان': 'عدد الإناث',        'القيمة': DB.students.filter(s=>s.gender==='female').length },
     { 'البيان': 'الطلاب المسددون',   'القيمة': _dedupeSiblingsForTotals(DB.students.filter(s=>isPaid(s.id))).length },
-    { 'البيان': 'الطلاب غير المسددين','القيمة': _dedupeSiblingsForTotals(DB.students.filter(s=>!isPaid(s.id))).length },
+    { 'البيان': 'الطلاب غير المسددين','القيمة': _dedupeSiblingsForTotals(DB.students.filter(s=>!isPaid(s.id)&&!isGeoOnlyStu(s))).length },
     { 'البيان': 'إجمالي الإيرادات',  'القيمة': DB.payments.concat(_geoAsPays()).filter(p=>{ if(p.status!=='paid'&&p.status!=='partial') return false; const s=stu(p.studentId); return s && !isStuFinExcluded(s.id); }).reduce((a,b)=>a+b.amount,0)+' جنيه' },
     { 'البيان': 'تاريخ التصدير',     'القيمة': new Date().toLocaleDateString('ar-EG') },
     { 'البيان': 'اسم المدرس',        'القيمة': DB.settings.name || '—' },
