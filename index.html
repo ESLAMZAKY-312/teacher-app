@@ -1120,6 +1120,7 @@ input[type=date].dt-fmt::-webkit-calendar-picker-indicator{position:absolute;ins
         <button class="btn btn-primary" onclick="frvSave()" style="height:40px;">💾 حفظ الفترة</button>
         <button class="btn btn-secondary" onclick="frvPauseOpen()" style="height:40px;white-space:nowrap;">➕ فترة توقف</button>
         <button class="btn btn-secondary" onclick="frvExportMenu(this)" style="height:40px;white-space:nowrap;">📤 تصدير</button>
+        <button class="btn btn-secondary" onclick="frvImportOpen()" style="height:40px;white-space:nowrap;">📥 استيراد</button>
       </div>
     </div>
     <div id="frv-list"></div>
@@ -10280,6 +10281,125 @@ function frvResetMoves(){
   if(!confirm('إلغاء كل التعديلات اليدوية وإرجاع المجموعات لمواعيدها؟')) return;
   delete DB.settings.finalReview.moves; _frvPicked=null; save(); _frvRender();
 }
+// ══════════ استيراد جدول المراجعة النهائية من إكسل ══════════
+function frvImportOpen(){
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  if(typeof XLSX==='undefined'){ toast('تعذر تحميل مكتبة Excel، تأكد من الاتصال بالإنترنت','e'); return; }
+  const inp=document.createElement('input'); inp.type='file'; inp.accept='.xlsx,.xls,.csv';
+  inp.onchange=()=>{
+    const file=inp.files[0]; if(!file) return;
+    const r=new FileReader();
+    r.onload=ev=>{
+      let data;
+      try{
+        const csv=/\.csv$/i.test(file.name);
+        const wb=csv?XLSX.read(new TextDecoder('utf-8').decode(ev.target.result),{type:'string',raw:true}):XLSX.read(new Uint8Array(ev.target.result),{type:'array'});
+        data=_frvParseImport(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''}));
+      }catch(e){ console.error(e); toast('تعذر قراءة الملف','e'); return; }
+      _frvApplyImport(data);
+    };
+    r.readAsArrayBuffer(file);
+  };
+  inp.click();
+}
+function _frvDigits(t){
+  return String(t??'').replace(/[\u200e\u200f\u061c]/g,'').replace(/[٠-٩]/g,c=>c.charCodeAt(0)-0x660).replace(/[۰-۹]/g,c=>c.charCodeAt(0)-0x6f0);
+}
+function _frvNameKey(t){
+  return _frvDigits(t).replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[\s_\-–—ـ()]/g,'').toLowerCase();
+}
+function _frvParseDate(v){
+  const make=(y,m,d)=>{ const x=new Date(y,m-1,d); return x.getFullYear()===y&&x.getMonth()===m-1&&x.getDate()===d?y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'):''; };
+  if(typeof v==='number'){ if(v<40000||v>80000) return ''; const p=XLSX.SSF.parse_date_code(v); return make(p.y,p.m,p.d); }
+  const t=_frvDigits(v); let m;
+  if((m=t.match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/))) return make(+m[1],+m[2],+m[3]);
+  if((m=t.match(/(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/))) return make(+m[3],+m[2],+m[1]);
+  const months=['يناير','فبراير','مارس','ابريل','مايو','يونيو','يوليو','اغسطس','سبتمبر','اكتوبر','نوفمبر','ديسمبر'];
+  if((m=t.replace(/[أإآ]/g,'ا').match(/(\d{1,2})\s+([^\s\d]+)[\s،,]+(\d{4})/))){ const i=months.indexOf(m[2]); if(i>=0) return make(+m[3],i+1,+m[1]); }
+  return '';
+}
+// يعيد قائمة أوقات بصيغة HH:MM — وبدون ص/م تُعتبر الساعات من 1 إلى 7 مساءً
+function _frvParseTimes(v){
+  const hm=(h,m)=>String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+  if(typeof v==='number'){ if(v<=0||v>=1) return []; const n=Math.round(v*1440); return [hm(Math.floor(n/60),n%60)]; }
+  return [..._frvDigits(v).matchAll(/(\d{1,2}):(\d{2})\s*(ص|م|am|pm)?/gi)].map(x=>{
+    let h=+x[1]; const ap=(x[3]||'').toLowerCase();
+    if(ap){ h%=12; if(ap==='م'||ap==='pm') h+=12; } else if(h>=1&&h<=7) h+=12;
+    return h<24&&+x[2]<60?hm(h,+x[2]):'';
+  }).filter(Boolean);
+}
+function _frvCellNames(v){
+  return String(v??'').split(/\r?\n/).map(x=>x.replace(/[✋🎯⏸️]/gu,'').replace(/مراجعة نهائية/g,'').trim()).filter(x=>x&&x!=='-'&&x!=='—');
+}
+// يقبل شكلين: (1) نفس شكل ملف التصدير: الأيام صفوف والمواعيد أعمدة  (2) قائمة بأعمدة: التاريخ | من | إلى | المجموعة
+function _frvParseImport(aoa){
+  const byName=new Map();
+  DB.groups.forEach(g=>{ const k=_frvNameKey(g.name); byName.set(k,byName.has(k)?null:g); });
+  const dates=new Set(), items=[], unknown=new Set(), seen=new Set();
+  const add=(date,from,to,name)=>{
+    const g=byName.get(_frvNameKey(name));
+    if(!g){ unknown.add(name); return; }
+    const k=[date,from,to,g.id].join('|');
+    if(!seen.has(k)){ seen.add(k); items.push({g:g.id,date,from,to}); }
+  };
+  const col=(row,re)=>row.findIndex(c=>re.test(String(c).trim()));
+  const li=aoa.findIndex(r=>col(r,/^(التاريخ|تاريخ)$/)>=0&&col(r,/^(اسم )?المجموعة$/)>=0);
+  if(li>=0){
+    const h=aoa[li], cd=col(h,/^(التاريخ|تاريخ)$/), cg=col(h,/^(اسم )?المجموعة$/), cf=col(h,/^من/), ct=col(h,/^(إلى|الى)/);
+    aoa.slice(li+1).forEach(r=>{
+      const date=_frvParseDate(r[cd]); if(!date) return;
+      dates.add(date);
+      _frvCellNames(r[cg]).forEach(n=>add(date,cf>=0?_frvParseTimes(r[cf])[0]||'':'',ct>=0?_frvParseTimes(r[ct])[0]||'':'',n));
+    });
+  } else {
+    let slots=null, date='';
+    aoa.forEach(r=>{
+      const first=String(r[0]??'');
+      if(!slots){
+        const s=r.map((c,i)=>{ if(!i) return null; const t=_frvParseTimes(c); return t.length?{i,from:t[0],to:t[1]||''}:/بدون موعد/.test(c)?{i,from:'',to:''}:null; }).filter(Boolean);
+        if(s.length&&!_frvParseDate(r[0])) slots=s;
+        return;
+      }
+      if(/فترة التوقف/.test(first)){ date=''; return; }
+      if(first.trim()){ date=_frvParseDate(r[0]); if(date) dates.add(date); }
+      if(date) slots.forEach(s=>_frvCellNames(r[s.i]).forEach(n=>add(date,s.from,s.to,n)));
+    });
+  }
+  return {dates:[...dates].sort(),items,unknown:[...unknown]};
+}
+function _frvApplyImport({dates,items,unknown}){
+  if(!dates.length){ toast('لم أجد تواريخ أو مواعيد في الملف. استخدم نفس شكل ملف التصدير (Excel)','e'); return; }
+  const cid=document.getElementById('frv-cls').value;
+  const inScope=id=>!cid||grp(id)?.classId===cid;
+  const list=items.filter(x=>inScope(x.g));
+  if(!list.length){ toast('لم أتعرف على أي مجموعة في الملف'+(unknown.length?': '+unknown.slice(0,3).join('، '):''),'e'); return; }
+  const fr=DB.settings.finalReview||{};
+  const from=[fr.from||document.getElementById('frv-from').value,dates[0]].filter(Boolean).sort()[0];
+  const to=[fr.to||document.getElementById('frv-to').value,dates[dates.length-1]].filter(Boolean).sort().pop();
+  if((new Date(to)-new Date(from))/864e5>120){ toast('الفترة بعد الاستيراد أطول من 120 يوم — راجع تواريخ الملف','e'); return; }
+  if(!confirm('سيتم استبدال جدول '+dates.length+' يوم ('+list.length+' حصة)'+(cid?' للصف المختار فقط':'')+'\nمن '+dates[0]+' إلى '+dates[dates.length-1]+
+    (unknown.length?'\n\n⚠️ أسماء غير معروفة (أو مكررة) لن تُستورد:\n'+unknown.slice(0,10).join('\n')+(unknown.length>10?'\n… و'+(unknown.length-10)+' غيرها':''):'')+'\n\nمتابعة؟')) return;
+  const imp=fr.imported||{}, dset=new Set(dates);
+  dates.forEach(d=>{ imp[d]=!cid||imp[d]==='all'?'all':[...new Set([...(imp[d]||[]),cid])]; });
+  // استبدال أي استيراد سابق لنفس الأيام
+  const old=(fr.added||[]).filter(c=>!(c.imp&&dset.has(c.date)&&inScope(c.g))).map(c=>!c.imp&&dset.has(c.date)&&inScope(c.g)?{...c,old:1}:c);
+  const stamp=Date.now().toString(36);
+  DB.settings.finalReview={...fr,from,to,imported:imp,added:old.concat(list.map((x,i)=>({id:stamp+'i'+i,imp:1,...x})))};
+  save();
+  document.getElementById('frv-from').value=from; document.getElementById('frv-to').value=to;
+  _frvPicked=null; _frvRender(); toast('✅ تم استيراد '+list.length+' حصة');
+}
+// هل جدول هذا اليوم لهذه المجموعة مأخوذ من ملف مستورد؟
+function _frvIsImported(day,g){
+  const x=DB.settings.finalReview?.imported?.[day];
+  return !!x&&(x==='all'||x.includes(g.classId));
+}
+function frvCancelImport(){
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  if(!confirm('إلغاء الجدول المستورد والرجوع للجدول التلقائي؟')) return;
+  const fr=DB.settings.finalReview;
+  fr.added=(fr.added||[]).filter(c=>!c.imp).map(({old,...c})=>c); delete fr.imported; _frvPicked=null; save(); _frvKeepScroll();
+}
 function _frvRender(){
   const box=document.getElementById('frv-list'); if(!box) return;
   const from=document.getElementById('frv-from').value, to=document.getElementById('frv-to').value;
@@ -10301,18 +10421,20 @@ function _frvRender(){
     const wd=date(day).getDay();
     groups.forEach(g=>{
       const pi=pauses.findIndex(p=>day>=p.from&&day<=p.to&&p.groups[g.id]), x=pauses[pi]?.groups[g.id];
+      if(_frvIsImported(day,g)) return;
       if(x?!x.days.includes(wd):!_grpDayNums(g.id)?.has(wd)) return;
       let e={g,k:g.id+'|'+day,from:x?x.from:_grpResolvedFrom(g),to:x?x.to:_grpResolvedTo(g),special:!!x,pc:x?_frvColor(pauses[pi],pi):''}, at=day;
       // عمود الميعاد الأصلي يظل ظاهراً حتى يمكن إرجاع المجموعة إليه
       used.set(e.from+'|'+e.to,e);
       if(DB.settings.finalReview?.removed?.[e.k]) return;
       const m=moves[e.k];
-      if(m&&byDay.has(m.date)){ e={...e,from:m.from,to:m.to,moved:true}; at=m.date; used.set(e.from+'|'+e.to,e); }
+      if(m&&byDay.has(m.date)){ if(_frvIsImported(m.date,g)) return; e={...e,from:m.from,to:m.to,moved:true}; at=m.date; used.set(e.from+'|'+e.to,e); }
       e.key=e.from+'|'+e.to; byDay.get(at).push(_frvMark(e,at,pauses)); total++;
     });
   });
   (DB.settings.finalReview?.added||[]).forEach(c=>{
     const g=groups.find(q=>q.id===c.g); if(!g||!byDay.has(c.date)) return;
+    if(c.old&&_frvIsImported(c.date,g)) return; // حصة يدوية سابقة حلّ محلها الملف المستورد
     let e={g,k:g.id+'|'+c.date+'#'+c.id,from:c.from,to:c.to,special:false,pc:''}, at=c.date;
     used.set(e.from+'|'+e.to,e);
     const m=moves[e.k];
@@ -10348,10 +10470,11 @@ function _frvRender(){
   const note=pauses.map((p,n)=>{ const fc=_frvColor(p,n);
     return `<div style="border:3px solid ${fc};border-radius:10px;padding:8px 12px;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><div style="flex:1;"><b style="color:${fc};">⏸️ فترة التوقف ${n+1}: من ${p.from} إلى ${p.to}</b><br>الصفوف المتوقفة: ${_frvStopped(p)}</div><button class="btn btn-secondary btn-sm" onclick="frvPauseOpen(${n})">✏️ تعديل</button><button class="btn btn-secondary btn-sm" onclick="frvPauseClear(${n})">🗑️ حذف</button></div>`; }).join('');
   const reset=Object.keys(moves).length?' <button class="btn btn-secondary btn-sm" onclick="frvResetMoves()">↩️ إلغاء التعديلات اليدوية</button>':'';
+  const cancelImp=DB.settings.finalReview?.imported?' <button class="btn btn-secondary btn-sm" onclick="frvCancelImport()">↩️ إلغاء الاستيراد</button>':'';
   const nRev=[...byDay.values()].flat().filter(e=>e.special).length;
   const nDel=Object.keys(DB.settings.finalReview?.removed||{}).length;
   const restore=nDel?` <button class="btn btn-secondary btn-sm" onclick="frvRestore()">♻️ استرجاع المحذوف (${nDel})</button>`:'';
-  box.innerHTML=warn+(slots.length?`<div style="margin-bottom:.8rem;font-weight:700;">إجمالي الحصص خلال الفترة: ${total}${nRev?' — منها 🎯 '+nRev+' مراجعة نهائية':''}${reset}${restore}</div>${note}<div style="margin-bottom:.8rem;font-size:12px;color:var(--text2);">لنقل مجموعة: اسحبها إلى خانة أخرى، أو اضغط عليها ثم اضغط على الخانة المطلوبة. للحذف: حددها واضغط Delete، أو كليك يمين للنسخ واللصق والحذف.</div>${legend}<div id="frv-wrap" class="tc" style="overflow:auto;max-height:70vh;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead style="position:sticky;top:0;z-index:2;background:var(--bg2,#161a2e);"><tr><th style="${stick}">اليوم / الوقت</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`:note+'<div class="empty">لا توجد مجموعات لها مواعيد في هذه الفترة</div>');
+  box.innerHTML=warn+(slots.length?`<div style="margin-bottom:.8rem;font-weight:700;">إجمالي الحصص خلال الفترة: ${total}${nRev?' — منها 🎯 '+nRev+' مراجعة نهائية':''}${reset}${restore}${cancelImp}</div>${note}<div style="margin-bottom:.8rem;font-size:12px;color:var(--text2);">لنقل مجموعة: اسحبها إلى خانة أخرى، أو اضغط عليها ثم اضغط على الخانة المطلوبة. للحذف: حددها واضغط Delete، أو كليك يمين للنسخ واللصق والحذف.</div>${legend}<div id="frv-wrap" class="tc" style="overflow:auto;max-height:70vh;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead style="position:sticky;top:0;z-index:2;background:var(--bg2,#161a2e);"><tr><th style="${stick}">اليوم / الوقت</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`:note+'<div class="empty">لا توجد مجموعات لها مواعيد في هذه الفترة</div>');
   const drop=(ev,k)=>{ const c=ev.target.closest('.frv-cell'); if(c&&k) _frvMove(k,c.dataset.date,c.dataset.f,c.dataset.t); };
   box.ondragstart=ev=>{ const c=ev.target.closest?.('.frv-chip'); if(c) ev.dataTransfer.setData('text/plain',c.dataset.k); };
   box.ondragover=ev=>{ if(ev.target.closest?.('.frv-cell')) ev.preventDefault(); };
