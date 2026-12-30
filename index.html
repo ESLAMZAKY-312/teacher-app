@@ -3767,7 +3767,15 @@ async function _loadDB(){
 //  الفلاتر، التقارير...) مش محتاج يتغيّر خالص.
 // ════════════════════════════════════════════════════════
 /** يحوّل الشكل الداخلي المعتاد (DB) إلى نسخة إرسال مضغوطة لـ Firebase */
+// Firebase يرفض المفاتيح التي تحتوي على '#' — نحوّل مفاتيح حصص المراجعة المحفوظة سابقاً إلى '@'
+function _frvFixKeys(db){
+  const fr=db?.settings?.finalReview; if(!fr) return;
+  ['moves','edits','removed'].forEach(n=>{
+    Object.keys(fr[n]||{}).forEach(k=>{ if(k.includes('#')){ fr[n][k.replace(/#/g,'@')]=fr[n][k]; delete fr[n][k]; } });
+  });
+}
 function _wireDB(db){
+  _frvFixKeys(db);
   const wire = JSON.parse(JSON.stringify(db));
   const byStudent = {};
   const studentIds = new Set((wire.students||[]).map(s=>s.id));
@@ -10076,7 +10084,14 @@ function _frvColor(p,i){ return /^#[0-9a-f]{6}$/i.test(p.color)?p.color:_FRV_FR[
 // لو الحصة واقعة في فترة توقف مجموعتها فهي حصة مراجعة نهائية
 function _frvMark(e,day,pauses){
   const i=pauses.findIndex(p=>day>=p.from&&day<=p.to&&p.groups[e.g.id]);
-  e.special=i>=0; e.pc=i>=0?_frvColor(pauses[i],i):''; return e;
+  e.special=i>=0; e.pc=i>=0?_frvColor(pauses[i],i):''; e.at=day;
+  const x=DB.settings.finalReview?.edits?.[e.k];
+  if(x){
+    if(x.name) e.name=x.name;
+    e.note=x.note||''; e.color=x.color||'';
+    if(x.special!==undefined){ e.special=x.special; e.pc=x.special?(e.pc||_FRV_FR[0]):''; }
+  }
+  _frvShown.set(e.k,e); return e;
 }
 function _frvInk(hex){
   const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
@@ -10090,6 +10105,7 @@ function _frvPauses(){
   return (fr.pauses||(fr.pause?[fr.pause]:[])).map(_frvNorm);
 }
 function _frvNorm(p){
+  p.groups=p.groups||{}; Object.values(p.groups).forEach(x=>{ x.days=x.days||[]; });
   if(p.v===2) return p;
   const groups={};
   Object.entries(p.groups||{}).forEach(([id,x])=>{
@@ -10123,8 +10139,9 @@ function _frvMove(k,date,from,to){
 function _frvDelete(k){
   document.getElementById('frv-menu')?.remove();
   if(_viewOnly){ _viewOnlyBlocked(); return; }
-  const [id,rest]=k.split('|'), [day,copy]=rest.split('#');
-  if(!confirm('حذف "'+(grp(id)?.name||'')+'" من حصة '+day+'؟')) return;
+  const [id,rest]=k.split('|'), [day,copy]=rest.split('@');
+  const en=_frvEntry(k);
+  if(!confirm('حذف "'+(en?.name||en?.g.name||grp(id)?.name||'')+'" من حصة '+day+'؟')) return;
   const fr=DB.settings.finalReview||(DB.settings.finalReview={from:document.getElementById('frv-from').value,to:document.getElementById('frv-to').value});
   if(copy){ fr.added=(fr.added||[]).filter(c=>c.id!==copy); if(fr.moves) delete fr.moves[k]; }
   else (fr.removed||(fr.removed={}))[k]=1; _frvPicked=null; save(); _frvKeepScroll();
@@ -10149,7 +10166,9 @@ function _frvMenu(x,y,k,cell){
     b.textContent=text; b.disabled=!on; if(!on) b.style.opacity='.45';
     b.onclick=()=>{ m.remove(); fn(); }; m.appendChild(b);
   };
-  add('📋 نسخ',!!k,()=>{ _frvClip=k.split('|')[0]; toast('📋 تم نسخ '+(grp(_frvClip)?.name||'')); });
+  add('✏️ تعديل',!!k,()=>frvEditOpen(k));
+  add('➕ إضافة حصة',!!cell,()=>frvEditOpen(null,cell.dataset.date,cell.dataset.f,cell.dataset.t));
+  add('📋 نسخ',!!k,()=>{ const e=_frvEntry(k); _frvClip={g:e.g.id,name:e.name||'',base:e.g.name,note:e.note||'',color:e.color||'',special:e.special}; toast('📋 تم نسخ '+(e.name||e.g.name)); });
   add('📥 لصق',!!_frvClip,()=>_frvPaste(cell));
   add('🗑️ حذف',!!k,()=>_frvDelete(k));
   document.body.appendChild(m);
@@ -10158,10 +10177,13 @@ function _frvMenu(x,y,k,cell){
 }
 function _frvPaste(cell){
   if(_viewOnly){ _viewOnlyBlocked(); return; }
-  if(!_frvClip||!grp(_frvClip)) return;
-  if([...cell.querySelectorAll('.frv-chip')].some(c=>c.dataset.k.split('|')[0]===_frvClip)){ toast('المجموعة موجودة بالفعل في هذه الخانة','e'); return; }
+  const c=_frvClip, free=c&&c.g[0]==='~';
+  if(!c||(!free&&!grp(c.g))) return;
+  if(!free&&[...cell.querySelectorAll('.frv-chip')].some(x=>x.dataset.k.split('|')[0]===c.g)){ toast('المجموعة موجودة بالفعل في هذه الخانة','e'); return; }
   const fr=DB.settings.finalReview||(DB.settings.finalReview={from:document.getElementById('frv-from').value,to:document.getElementById('frv-to').value});
-  (fr.added||(fr.added=[])).push({id:Date.now().toString(36),g:_frvClip,date:cell.dataset.date,from:cell.dataset.f,to:cell.dataset.t});
+  const id=Date.now().toString(36), gid=free?'~'+id:c.g, date=cell.dataset.date;
+  (fr.added||(fr.added=[])).push({id,g:gid,...(free?{name:c.name||c.base}:{}),date,from:cell.dataset.f,to:cell.dataset.t});
+  (fr.edits||(fr.edits={}))[gid+'|'+date+'@'+id]={...(c.name?{name:c.name}:{}),note:c.note,color:c.color,special:c.special};
   _frvPicked=null; save(); _frvKeepScroll(); toast('✅ تم اللصق');
 }
 document.addEventListener('pointerdown',ev=>{ if(!ev.target.closest?.('#frv-menu')) document.getElementById('frv-menu')?.remove(); });
@@ -10336,11 +10358,14 @@ function _frvParseImport(aoa){
   const byName=new Map();
   DB.groups.forEach(g=>{ const k=_frvNameKey(g.name); byName.set(k,byName.has(k)?null:g); });
   const dates=new Set(), items=[], unknown=new Set(), seen=new Set();
+  let last=null;
   const add=(date,from,to,name)=>{
+    if(name.startsWith('📝')){ if(last) last.note=name.replace('📝','').trim(); return; }
     const g=byName.get(_frvNameKey(name));
-    if(!g){ unknown.add(name); return; }
-    const k=[date,from,to,g.id].join('|');
-    if(!seen.has(k)){ seen.add(k); items.push({g:g.id,date,from,to}); }
+    if(!g) unknown.add(name);
+    const k=[date,from,to,g?g.id:name].join('|');
+    last=null;
+    if(!seen.has(k)){ seen.add(k); last=g?{g:g.id,date,from,to}:{g:'',name,date,from,to}; items.push(last); }
   };
   const col=(row,re)=>row.findIndex(c=>re.test(String(c).trim()));
   const li=aoa.findIndex(r=>col(r,/^(التاريخ|تاريخ)$/)>=0&&col(r,/^(اسم )?المجموعة$/)>=0);
@@ -10372,19 +10397,22 @@ function _frvApplyImport({dates,items,unknown}){
   const cid=document.getElementById('frv-cls').value;
   const inScope=id=>!cid||grp(id)?.classId===cid;
   const list=items.filter(x=>inScope(x.g));
+  const free=list.filter(x=>!x.g).length;
   if(!list.length){ toast('لم أتعرف على أي مجموعة في الملف'+(unknown.length?': '+unknown.slice(0,3).join('، '):''),'e'); return; }
   const fr=DB.settings.finalReview||{};
   const from=[fr.from||document.getElementById('frv-from').value,dates[0]].filter(Boolean).sort()[0];
   const to=[fr.to||document.getElementById('frv-to').value,dates[dates.length-1]].filter(Boolean).sort().pop();
   if((new Date(to)-new Date(from))/864e5>120){ toast('الفترة بعد الاستيراد أطول من 120 يوم — راجع تواريخ الملف','e'); return; }
   if(!confirm('سيتم استبدال جدول '+dates.length+' يوم ('+list.length+' حصة)'+(cid?' للصف المختار فقط':'')+'\nمن '+dates[0]+' إلى '+dates[dates.length-1]+
-    (unknown.length?'\n\n⚠️ أسماء غير معروفة (أو مكررة) لن تُستورد:\n'+unknown.slice(0,10).join('\n')+(unknown.length>10?'\n… و'+(unknown.length-10)+' غيرها':''):'')+'\n\nمتابعة؟')) return;
+    (unknown.length?'\n\n⚠️ أسماء ليست ضمن المجموعات (أو مكررة) '+(free?'ستُضاف كحصص حرة':'لن تُستورد')+':\n'+unknown.slice(0,10).join('\n')+(unknown.length>10?'\n… و'+(unknown.length-10)+' غيرها':''):'')+'\n\nمتابعة؟')) return;
   const imp=fr.imported||{}, dset=new Set(dates);
   dates.forEach(d=>{ imp[d]=!cid||imp[d]==='all'?'all':[...new Set([...(imp[d]||[]),cid])]; });
   // استبدال أي استيراد سابق لنفس الأيام
   const old=(fr.added||[]).filter(c=>!(c.imp&&dset.has(c.date)&&inScope(c.g))).map(c=>!c.imp&&dset.has(c.date)&&inScope(c.g)?{...c,old:1}:c);
   const stamp=Date.now().toString(36);
-  DB.settings.finalReview={...fr,from,to,imported:imp,added:old.concat(list.map((x,i)=>({id:stamp+'i'+i,imp:1,...x})))};
+  DB.settings.finalReview={...fr,from,to,imported:imp,added:old.concat(list.map(({note,...x},i)=>({...x,id:stamp+'i'+i,imp:1,g:x.g||'~'+stamp+'i'+i}))),
+    edits:{...(fr.edits||{}),...Object.fromEntries(list.map((x,i)=>x.note?[(x.g||'~'+stamp+'i'+i)+'|'+x.date+'@'+stamp+'i'+i,{note:x.note}]:null).filter(Boolean))}};
+  Object.values(DB.settings.finalReview.moves||{}).forEach(m=>{ if(dset.has(m.date)) m.old=1; });
   save();
   document.getElementById('frv-from').value=from; document.getElementById('frv-to').value=to;
   _frvPicked=null; _frvRender(); toast('✅ تم استيراد '+list.length+' حصة');
@@ -10398,7 +10426,64 @@ function frvCancelImport(){
   if(_viewOnly){ _viewOnlyBlocked(); return; }
   if(!confirm('إلغاء الجدول المستورد والرجوع للجدول التلقائي؟')) return;
   const fr=DB.settings.finalReview;
-  fr.added=(fr.added||[]).filter(c=>!c.imp).map(({old,...c})=>c); delete fr.imported; _frvPicked=null; save(); _frvKeepScroll();
+  fr.added=(fr.added||[]).filter(c=>!c.imp).map(({old,...c})=>c); delete fr.imported; Object.values(fr.moves||{}).forEach(m=>delete m.old); _frvPicked=null; save(); _frvKeepScroll();
+}
+// ── إضافة حصة أو تعديل بيانات حصة واحدة (لا يغيّر المجموعات ولا الصفوف ولا المواد) ──
+// بيانات الحصة كما هي معروضة الآن في الجدول
+function _frvEntry(k){ return _frvShown.get(k); }
+let _frvShown=new Map();
+function frvEditOpen(k,date,from,to){
+  if(_viewOnly){ _viewOnlyBlocked(); return; }
+  const e=k?_frvEntry(k):null;
+  const v=e?{name:e.name||e.g.name,note:e.note||'',date:e.at,from:e.from,to:e.to,color:e.color||'',special:!!e.special}
+    :{name:'',note:'',date:date||document.getElementById('frv-from').value,from:from||'',to:to||'',color:'',special:false};
+  const hm=t=>{ const m=_toMin(t); return m===null||isNaN(m)?'':String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'); };
+  document.getElementById('frv-ov')?.remove();
+  const ov=document.createElement('div'); ov.id='frv-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.innerHTML=`<form style="background:var(--bg2,#161a2e);border:1px solid var(--border);border-radius:14px;max-width:460px;width:100%;max-height:88vh;overflow:auto;padding:1.1rem;">
+    <div style="font-weight:800;font-size:15px;margin-bottom:10px;">${e?'✏️ تعديل هذه الحصة فقط':'➕ إضافة حصة'}</div>
+    <div class="fg"><label class="fl">اسم الحصة</label><input class="fi" id="frv-en" list="frv-names" autocomplete="off" placeholder="اكتب أي اسم أو اختر مجموعة"><datalist id="frv-names">${DB.groups.map(g=>`<option value="${_honorEsc(g.name)}">`).join('')}</datalist></div>
+    <div class="fg"><label class="fl">تفاصيل (اختياري): المادة، الصف، المكان…</label><input class="fi" id="frv-ex" autocomplete="off"></div>
+    <div class="fg"><label class="fl">التاريخ</label><input type="date" class="fi" id="frv-ed"></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">من <input type="time" class="fi" id="frv-ef"> إلى <input type="time" class="fi" id="frv-et"></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-bottom:8px;cursor:pointer;"><input type="checkbox" id="frv-es" ${v.special?'checked':''}> 🎯 مراجعة نهائية</label>
+    <label style="display:flex;gap:8px;align-items:center;margin-bottom:10px;cursor:pointer;"><input type="checkbox" id="frv-ec" ${v.color?'checked':''}> لون خاص <input type="color" id="frv-ecv" value="${v.color||'#2f6fdb'}" oninput="document.getElementById('frv-ec').checked=true"></label>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('frv-ov').remove()">إلغاء</button>
+      <button type="submit" class="btn btn-primary btn-sm">💾 حفظ</button></div></form>`;
+  document.body.appendChild(ov);
+  const set=(id,x)=>document.getElementById(id).value=x;
+  set('frv-en',v.name); set('frv-ex',v.note); set('frv-ed',v.date); set('frv-ef',hm(v.from)); set('frv-et',hm(v.to));
+  ov.querySelector('form').onsubmit=ev=>{ ev.preventDefault(); _frvEditSave(k,v,{from:hm(v.from),to:hm(v.to)}); };
+  document.getElementById('frv-en').focus();
+}
+function _frvEditSave(k,old,oh){
+  const val=id=>document.getElementById(id).value.trim();
+  const name=val('frv-en'), note=val('frv-ex'), date=val('frv-ed'), from=val('frv-ef'), to=val('frv-et');
+  const a=document.getElementById('frv-from').value, b=document.getElementById('frv-to').value;
+  if(!name){ toast('اكتب اسم الحصة','e'); return; }
+  if(!date||date<a||date>b){ toast('اختر تاريخاً داخل فترة المراجعة ('+a+' إلى '+b+')','e'); return; }
+  if((!k&&!from)||(from&&to&&to<=from)){ toast('راجع وقت الحصة','e'); return; }
+  const color=document.getElementById('frv-ec').checked?document.getElementById('frv-ecv').value:'';
+  const special=document.getElementById('frv-es').checked;
+  const fr=DB.settings.finalReview||(DB.settings.finalReview={from:a,to:b});
+  const edits=fr.edits||(fr.edits={});
+  if(k){
+    const g=_frvEntry(k).g, x={...(edits[k]||{}),note,color};
+    if(name===g.name) delete x.name; else x.name=name;
+    if(special!==old.special) x.special=special;
+    edits[k]=x;
+    if(date!==old.date||from!==oh.from||to!==oh.to) (fr.moves||(fr.moves={}))[k]={date,from,to};
+  } else {
+    // اسم يطابق مجموعة واحدة ← حصة لهذه المجموعة، وغير ذلك حصة حرة
+    const match=DB.groups.filter(g=>g.name===name), id=Date.now().toString(36);
+    const c=match.length===1?{id,g:match[0].id,date,from,to}:{id,g:'~'+id,name,date,from,to};
+    (fr.added||(fr.added=[])).push(c);
+    edits[c.g+'|'+date+'@'+id]={note,color,special};
+    const f=document.getElementById('frv-cls'); if(f.value&&(match.length!==1||match[0].classId!==f.value)) f.value='';
+  }
+  _frvPicked=null; save(); document.getElementById('frv-ov').remove(); _frvKeepScroll(); toast('✅ تم الحفظ');
 }
 function _frvRender(){
   const box=document.getElementById('frv-list'); if(!box) return;
@@ -10415,7 +10500,7 @@ function _frvRender(){
   const byCls=document.getElementById('frv-color').value==='cls';
   const color=(i,a)=>`hsla(${Math.round(i*137.5+200)%360},70%,50%,${a})`;
   const pauses=_frvPauses(), moves=DB.settings.finalReview?.moves||{};
-  const used=new Map(), byDay=new Map(); let total=0;
+  const used=new Map(), byDay=new Map(); let total=0; _frvShown=new Map(); _frvFixKeys(DB);
   for(;d<=end;d.setDate(d.getDate()+1)) byDay.set(iso(d),[]);
   byDay.forEach((_,day)=>{
     const wd=date(day).getDay();
@@ -10428,17 +10513,17 @@ function _frvRender(){
       used.set(e.from+'|'+e.to,e);
       if(DB.settings.finalReview?.removed?.[e.k]) return;
       const m=moves[e.k];
-      if(m&&byDay.has(m.date)){ if(_frvIsImported(m.date,g)) return; e={...e,from:m.from,to:m.to,moved:true}; at=m.date; used.set(e.from+'|'+e.to,e); }
+      if(m&&byDay.has(m.date)){ if(m.old&&_frvIsImported(m.date,g)) return; e={...e,from:m.from,to:m.to,moved:true}; at=m.date; used.set(e.from+'|'+e.to,e); }
       e.key=e.from+'|'+e.to; byDay.get(at).push(_frvMark(e,at,pauses)); total++;
     });
   });
   (DB.settings.finalReview?.added||[]).forEach(c=>{
-    const g=groups.find(q=>q.id===c.g); if(!g||!byDay.has(c.date)) return;
+    const g=c.g[0]==='~'?(cid?null:{id:c.g,name:c.name,classId:''}):groups.find(q=>q.id===c.g); if(!g||!byDay.has(c.date)) return;
     if(c.old&&_frvIsImported(c.date,g)) return; // حصة يدوية سابقة حلّ محلها الملف المستورد
-    let e={g,k:g.id+'|'+c.date+'#'+c.id,from:c.from,to:c.to,special:false,pc:''}, at=c.date;
+    let e={g,k:g.id+'|'+c.date+'@'+c.id,from:c.from,to:c.to,special:false,pc:''}, at=c.date;
     used.set(e.from+'|'+e.to,e);
     const m=moves[e.k];
-    if(m&&byDay.has(m.date)){ e={...e,from:m.from,to:m.to,moved:true}; at=m.date; used.set(e.from+'|'+e.to,e); }
+    if(m&&byDay.has(m.date)){ if(!c.imp&&m.old&&_frvIsImported(m.date,g)) return; e={...e,from:m.from,to:m.to,moved:true}; at=m.date; used.set(e.from+'|'+e.to,e); }
     e.key=e.from+'|'+e.to; byDay.get(at).push(_frvMark(e,at,pauses)); total++;
   });
   const slots=[...used].sort((a,b)=>(_toMin(a[1].from)??9999)-(_toMin(b[1].from)??9999)||(_toMin(a[1].to)??9999)-(_toMin(b[1].to)??9999));
@@ -10459,7 +10544,8 @@ function _frvRender(){
     const tags=act.map(o=>`<br><small style="color:${o.fc};font-weight:800;">⏸️ توقف ${o.n+1}</small>`).join('');
     const tds=slots.map(([k,sl],si)=>`<td class="frv-cell" data-date="${day}" data-f="${sl.from}" data-t="${sl.to}" style="${cell}${rowBg}${bottom}${si===slots.length-1?edge('left'):''}">`+list.filter(e=>e.key===k).map(e=>{
       const ci=DB.classes.findIndex(c=>c.id===e.g.classId);
-      return `<div class="frv-chip" draggable="true" data-k="${e.k}" style="cursor:grab;font-weight:700;padding:4px;border-radius:6px;margin:2px 0;${byCls?'background:'+color(ci,.3)+';':''}${e.special?'border:3px dashed '+e.pc+';box-shadow:0 0 10px '+e.pc+';':''}${_frvPicked===e.k?'outline:3px solid var(--teal);':''}">${e.special?'<span style="display:block;background:'+e.pc+';color:'+_frvInk(e.pc)+';border-radius:4px;padding:1px 4px;margin-bottom:3px;font-size:11px;font-weight:800;">🎯 مراجعة نهائية</span>\n':''}${e.moved?'✋ ':''}${_honorEsc(e.g.name)}</div>`;
+      const fill=e.color?'background:'+e.color+';color:'+_frvInk(e.color)+';':byCls&&ci>=0?'background:'+color(ci,.3)+';':e.g.id[0]==='~'?'background:var(--glass);border:1px solid var(--border);':'';
+      return `<div class="frv-chip" draggable="true" data-k="${e.k}" style="cursor:grab;font-weight:700;padding:4px;border-radius:6px;margin:2px 0;${fill}${e.special?'border:3px dashed '+e.pc+';box-shadow:0 0 10px '+e.pc+';':''}${_frvPicked===e.k?'outline:3px solid var(--teal);':''}">${e.special?'<span style="display:block;background:'+e.pc+';color:'+_frvInk(e.pc)+';border-radius:4px;padding:1px 4px;margin-bottom:3px;font-size:11px;font-weight:800;">🎯 مراجعة نهائية</span>\n':''}${e.moved?'✋ ':''}${_honorEsc(e.name||e.g.name)}${e.note?'\n<small style="display:block;font-weight:600;opacity:.85;">📝 '+_honorEsc(e.note)+'</small>':''}</div>`;
     }).join('')+'</td>').join('');
     const dt=date(day);
     return banner+`<tr><th style="${stick}box-shadow:inset -6px 0 0 ${byCls?'var(--border)':color(i,1)};${edge('right')}${bottom}">${dt.toLocaleDateString('ar-EG',{weekday:'long'})}<br><small>${dt.toLocaleDateString('ar-EG',{day:'numeric',month:'long',year:'numeric'})}</small>${tags}</th>${tds}</tr>`;
@@ -10474,7 +10560,7 @@ function _frvRender(){
   const nRev=[...byDay.values()].flat().filter(e=>e.special).length;
   const nDel=Object.keys(DB.settings.finalReview?.removed||{}).length;
   const restore=nDel?` <button class="btn btn-secondary btn-sm" onclick="frvRestore()">♻️ استرجاع المحذوف (${nDel})</button>`:'';
-  box.innerHTML=warn+(slots.length?`<div style="margin-bottom:.8rem;font-weight:700;">إجمالي الحصص خلال الفترة: ${total}${nRev?' — منها 🎯 '+nRev+' مراجعة نهائية':''}${reset}${restore}${cancelImp}</div>${note}<div style="margin-bottom:.8rem;font-size:12px;color:var(--text2);">لنقل مجموعة: اسحبها إلى خانة أخرى، أو اضغط عليها ثم اضغط على الخانة المطلوبة. للحذف: حددها واضغط Delete، أو كليك يمين للنسخ واللصق والحذف.</div>${legend}<div id="frv-wrap" class="tc" style="overflow:auto;max-height:70vh;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead style="position:sticky;top:0;z-index:2;background:var(--bg2,#161a2e);"><tr><th style="${stick}">اليوم / الوقت</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`:note+'<div class="empty">لا توجد مجموعات لها مواعيد في هذه الفترة</div>');
+  box.innerHTML=warn+(slots.length?`<div style="margin-bottom:.8rem;font-weight:700;">إجمالي الحصص خلال الفترة: ${total}${nRev?' — منها 🎯 '+nRev+' مراجعة نهائية':''}${reset}${restore}${cancelImp} <button class="btn btn-primary btn-sm" onclick="frvEditOpen()">➕ إضافة حصة</button></div>${note}<div style="margin-bottom:.8rem;font-size:12px;color:var(--text2);">لنقل مجموعة: اسحبها إلى خانة أخرى، أو اضغط عليها ثم اضغط على الخانة المطلوبة. للحذف: حددها واضغط Delete. كليك يمين للتعديل والإضافة والنسخ واللصق والحذف.</div>${legend}<div id="frv-wrap" class="tc" style="overflow:auto;max-height:70vh;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead style="position:sticky;top:0;z-index:2;background:var(--bg2,#161a2e);"><tr><th style="${stick}">اليوم / الوقت</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`:note+'<div class="empty">لا توجد مجموعات لها مواعيد في هذه الفترة</div>');
   const drop=(ev,k)=>{ const c=ev.target.closest('.frv-cell'); if(c&&k) _frvMove(k,c.dataset.date,c.dataset.f,c.dataset.t); };
   box.ondragstart=ev=>{ const c=ev.target.closest?.('.frv-chip'); if(c) ev.dataTransfer.setData('text/plain',c.dataset.k); };
   box.ondragover=ev=>{ if(ev.target.closest?.('.frv-cell')) ev.preventDefault(); };
